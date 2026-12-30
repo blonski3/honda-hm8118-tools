@@ -1,11 +1,13 @@
 """HM8118 core: instrument I/O, simulator, capacitor evaluation, plots, HTML report.
 GUI-independent (testable without Tk)."""
-import base64, cmath, datetime, html, io, json, math, os, random, re, statistics, threading, time
+import base64, cmath, datetime, html, io, json, math, os, random, re, shutil, statistics, sys, threading, time
 from rounding import round_bars
 
 APP_VERSION = "0.14"
 APP_AUTHOR = "project author"
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))  # exe: next to it
+if getattr(sys, "frozen", False) and not os.path.exists(os.path.join(APP_DIR, "esr_reference.json")):
+    shutil.copy(os.path.join(sys._MEIPASS, "esr_reference.json"), APP_DIR)  # editable copy on first start
 CONFIG_PATH = os.path.join(APP_DIR, "hm8118_config.json")
 REF_PATH = os.path.join(APP_DIR, "esr_reference.json")
 AUTOSAVE_PATH = os.path.join(APP_DIR, "autosave", "hm8118_autosave.json")

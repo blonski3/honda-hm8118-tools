@@ -18,7 +18,7 @@ import trip_core as T
 import power_calc as P
 import bt_scan as B
 
-BASE = os.path.dirname(os.path.abspath(__file__))
+BASE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))  # exe: obok pliku .exe
 CFG_PATH = os.path.join(BASE, "kkl_gui_config.json")
 LOG_DIR = os.path.join(BASE, "logs")
 APP_VER = "5.16"

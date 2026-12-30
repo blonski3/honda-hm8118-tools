@@ -5,9 +5,9 @@ i_step; at the target voltage it is held for hold_min. NOT a standard procedure 
 gave the idea of applying rated voltage before a measurement).
 SCPI source: Rigol DP800 Programming Guide (:APPLy, :OUTPut, :MEASure:ALL?, :OUTPut:OVP/OCP).
 The output is switched off on Stop, error, timeout and when the window is closed."""
-import csv, datetime, json, math, os, threading, time
+import sys, csv, datetime, json, math, os, threading, time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
 CFG_PATH = os.path.join(HERE, "reform_config.json")
 V_MAX = {"CH1": 30.0, "CH2": 30.0, "CH3": 5.0}
 

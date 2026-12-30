@@ -40,6 +40,10 @@ _Zrzuty z trybu symulatora, z czcionką Open Sans. Na Windows 11 domyślna jest 
 
 ## Uruchomienie na Windows 11
 
+**Bez instalowania Pythona:** pobierz `HondaTester.exe` albo `HM8118Tester.exe` z [Releases](../../releases/latest), wrzuć do osobnego folderu i uruchom. Pliki nie są podpisane, więc Windows może pokazać ostrzeżenie SmartScreen („Więcej informacji” → „Uruchom mimo to”).
+
+Ze źródeł:
+
 1. Zainstaluj Python 3.12 z python.org.
 2. Pobierz repo: **Code → Download ZIP** i rozpakuj.
 3. Honda: uruchom `honda_tester\start.bat`.

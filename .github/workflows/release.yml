@@ -1,0 +1,66 @@
+name: exe w Releases
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release.yml]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r hm8118_app/requirements.txt pyinstaller
+      - name: Testy HM8118 na Windows
+        shell: bash
+        run: cd hm8118_app && for t in tests/test_*.py; do echo "== $t"; python $t || exit 1; done
+      - name: Budowa exe
+        shell: bash
+        run: |
+          cd honda_tester
+          pyinstaller --noconfirm --onefile --windowed --name HondaTester --collect-all sv_ttk --hidden-import matplotlib.backends.backend_agg --distpath ../dist honda_kline_gui.py
+          cd ../hm8118_app
+          pyinstaller --noconfirm --onefile --windowed --name HM8118Tester --collect-all sv_ttk --collect-all libusb_package --collect-submodules pyvisa_py --hidden-import usb.backend.libusb1 --add-data "esr_reference.json;." --distpath ../dist hm8118_app.py
+      - name: Uruchomienie exe i zrzuty
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory shots, run | Out-Null
+          Copy-Item dist/*.exe run/
+          '{"sim": true}' | Set-Content run/kkl_gui_config.json
+          '{"simulator": true, "first_run": false, "defaults_rev": 11}' | Set-Content run/hm8118_config.json
+          foreach ($n in "HondaTester", "HM8118Tester") {
+            Start-Process "run/$n.exe" -WorkingDirectory run
+            Start-Sleep 45
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $img.Save("$PWD/shots/$n.png")
+            $p = @(Get-Process $n -ErrorAction SilentlyContinue)
+            $titles = ($p | ForEach-Object MainWindowTitle) -join "; "
+            "$n procesy=$($p.Count) okno=$titles"
+            if ($p.Count -eq 0 -or $titles -match "exception|Error") { throw "$n nie dziala" }
+            $p | Stop-Process -Force
+            Start-Sleep 3
+          }
+          Get-ChildItem run -Recurse -Name
+      - name: Zrzuty na galaz ci-shots
+        if: always()
+        shell: bash
+        run: |
+          [ -d shots ] || exit 0
+          cd shots && git init -q && git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/ci-shots
+      - name: Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create v2026.12.30 dist/HondaTester.exe dist/HM8118Tester.exe --target "$GITHUB_SHA"
+          --title "Honda tester 5.16 i HM8118 0.14 (Windows)"
+          --notes "Pobierz exe, wrzuc do osobnego folderu i uruchom (obok powstana ustawienia i logi). Pliki nie sa podpisane: Windows moze pokazac ostrzezenie SmartScreen - Wiecej informacji, potem Uruchom mimo to. HM8118 i DP832A niesprawdzone na sprzecie."
