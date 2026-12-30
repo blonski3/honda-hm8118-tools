@@ -18,7 +18,7 @@ GEAR_CENTERS = P.GEARS                             # km/h na 1000 rpm - z trasy 
 GEAR_TOL = 0.07
 GEAR_COL = ("#6a5fd0", "#3b7dd8", "#1f9e89", "#5ec962", "#fde725")   # skala porzadkowa: bieg 1 -> 5
 S1, S2, S3, S4, S5 = "#338ced", "#e76624", "#00a888", "#d28e05", "#9887ef"  # serie (sprawdzone dla daltonistow, ciemne tlo)
-INK, INK2, GRID, SURF, MARK = "#efefef", "#9c9c9c", "#2b2e35", "#0f1013", "#c678dd"
+INK, INK2, GRID, SURF, MARK = "#f5f5f5", "#b8b8b8", "#3b3b3b", "#272727", "#c678dd"
 B_OK, B_WARN, B_BAD, B_COLD = "#16281d", "#322a12", "#321a1a", "#15233a"      # tla: norma / uwaga / zle / zimny
 N = CS.N
 RPM, SPD, MAP, ECT, IAT, TPS, STFT, LTFT, ADV, O2A = (N[0x0C], N[0x0D], N[0x0B], N[0x05], N[0x0F], N[0x11], N[0x06],
@@ -43,7 +43,7 @@ def _plt():
     import matplotlib.pyplot as plt
     plt.style.use("dark_background")
     plt.rcParams.update({"axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.8, "axes.axisbelow": True,
-                         "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": "#4a4e57",
+                         "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": "#555555",
                          "figure.facecolor": SURF, "axes.facecolor": SURF, "font.size": 10, "text.color": INK,
                          "axes.labelcolor": INK2, "xtick.color": INK2, "ytick.color": INK2,
                          "axes.titlesize": 11, "axes.titleweight": "bold", "legend.labelcolor": INK})

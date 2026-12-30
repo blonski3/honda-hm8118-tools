@@ -101,9 +101,10 @@ LIVE_ELM_PIDS = (0x0C, 0x0D, 0x0B, 0x11, 0x05, 0x0F, 0x06, 0x07, 0x0E, 0x04, 0x0
 HONDA_TILES = ("RPM", "MAP", "ECT", "IAT", "TPS", "STFT", "LTFT", "TFT", "Wtrysk", "IDC", "Zaplon", "IACV", "O2",
                "Bateria", "ELD", "ALTF", "Load", "CelJal", "Speed")
 
-# palette
-BG, PANEL, CARD, FG, MUTED = "#15161a", "#1d1f24", "#25282e", "#e8e8ea", "#8b9099"
-ACC, ACC2, GREEN, YELLOW, RED = "#4f8cff", "#2f5fbf", "#3fb950", "#e3b341", "#f85149"
+# palette (wspolna z ui_theme.py)
+import ui_theme
+from ui_theme import BG, PANEL, CARD, FG, MUTED, ACC, ACC2, ON_ACC
+GREEN, YELLOW, RED = "#6ccb5f", "#fcb827", "#ff8a80"
 MARK = "#c678dd"
 SER = ("#338ced", "#e76624", "#00a888", "#d28e05")       # kolory serii (te same co w charts.py)
 B_OK, B_WARN, B_BAD, B_COLD = "#16281d", "#322a12", "#321a1a", "#15233a"
@@ -243,7 +244,7 @@ class App:
                             "a", encoding="utf-8")
         self._log_flush_t = 0.0
         self._install_error_hooks()
-        self._style(); self._build(); self._bind_marker_keys(); self.detect_ports()
+        self._style(); self._build(); ui_theme.scale_columns(root); self._bind_marker_keys(); self.detect_ports()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(50, self._poll)
         for x in CFG_DETAIL:
@@ -287,46 +288,14 @@ class App:
     # ================================================================ style
     def _style(self):
         r = self.root; r.title(f"Honda D16Y7 K-line / ELM tester {APP_VER}"); r.configure(bg=BG)
-        r.geometry("1120x760"); r.minsize(900, 600)
-        s = ttk.Style(r); s.theme_use("clam")
-        s.configure(".", background=BG, foreground=FG, fieldbackground=CARD, bordercolor="#33363d",
-                    lightcolor=PANEL, darkcolor=PANEL, font=UI)
-        s.configure("TFrame", background=BG); s.configure("Panel.TFrame", background=PANEL)
-        s.configure("TLabel", background=BG); s.configure("Panel.TLabel", background=PANEL)
-        s.configure("Muted.TLabel", foreground=MUTED); s.configure("PanelMuted.TLabel", background=PANEL, foreground=MUTED)
-        s.configure("Title.TLabel", background=PANEL, font=("Segoe UI Semibold", 14))
-        s.configure("TButton", background=CARD, foreground=FG, padding=(10, 5), borderwidth=0, width=-1)
-        s.map("TButton", background=[("active", "#30343b"), ("pressed", ACC2)])
-        s.configure("Accent.TButton", background=ACC, foreground="white"); s.map("Accent.TButton", background=[("active", ACC2)])
-        s.configure("Danger.TButton", background="#5a1f1f", foreground="white"); s.map("Danger.TButton", background=[("active", RED)])
-        s.configure("TNotebook", background=BG, borderwidth=0)
-        s.configure("TNotebook.Tab", background=PANEL, foreground=MUTED, padding=(16, 7), borderwidth=0)
-        s.map("TNotebook.Tab", background=[("selected", BG)], foreground=[("selected", FG)], padding=[("selected", (16, 7))], expand=[("selected", (0, 0, 0, 0))])
-        s.configure("TEntry", fieldbackground=CARD, foreground=FG, insertcolor=FG, borderwidth=0, padding=4)
-        s.configure("TCombobox", fieldbackground=CARD, foreground=FG, background=CARD, arrowcolor=FG, padding=3)
-        s.map("TCombobox", fieldbackground=[("readonly", CARD)], foreground=[("readonly", FG)])
-        for w in ("TCheckbutton", "TRadiobutton"):
-            s.configure(w, background=BG, foreground=FG); s.configure("Panel." + w, background=PANEL, foreground=FG)
-            s.map(w, background=[("active", BG)]); s.map("Panel." + w, background=[("active", PANEL)])
-        s.configure("TLabelframe", background=BG, bordercolor="#33363d")
-        s.configure("TLabelframe.Label", background=BG, foreground=ACC, font=("Segoe UI Semibold", 10))
-        r.option_add("*TCombobox*Listbox.background", CARD); r.option_add("*TCombobox*Listbox.foreground", FG)
-        r.option_add("*TCombobox*Listbox.selectBackground", ACC)
-        # ciemna lista (Treeview), suwaki i separator paneli
-        s.configure("Treeview", background="#0f1013", fieldbackground="#0f1013", foreground=FG, rowheight=24,
-                    borderwidth=0, font=UI)
-        s.map("Treeview", background=[("selected", ACC2)], foreground=[("selected", "white")])
-        s.configure("Treeview.Heading", background=PANEL, foreground=MUTED, borderwidth=0, relief="flat",
-                    font=("Segoe UI Semibold", 9), padding=(4, 4))
-        s.map("Treeview.Heading", background=[("active", CARD)])
-        s.configure("Horizontal.TScale", background=ACC, troughcolor=CARD, bordercolor=BG, lightcolor=ACC, darkcolor=ACC2)
-        s.configure("Vertical.TScrollbar", background=CARD, troughcolor=BG, arrowcolor=MUTED, bordercolor=BG)
-        s.map("Vertical.TScrollbar", background=[("disabled", BG), ("active", "#30343b")], arrowcolor=[("disabled", BG)])
-        s.configure("TPanedwindow", background=BG); s.configure("Sash", sashthickness=6, background=PANEL)
+        ui_theme.apply(r, UI, ("Segoe UI Semibold", 10))
+        sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
+        r.geometry(f"{min(ui_theme.px(1180), sw)}x{min(ui_theme.px(800), sh - ui_theme.px(60))}")
+        r.minsize(min(ui_theme.px(900), sw), min(ui_theme.px(600), sh - ui_theme.px(60)))
 
     def _textbox(self, parent, height=None, follow=True):
         fr = ttk.Frame(parent)
-        t = tk.Text(fr, bg="#0f1013", fg=FG, insertbackground=FG, font=MONO, wrap="none", relief="flat", highlightthickness=0,
+        t = tk.Text(fr, bg=ui_theme.SURF, fg=FG, insertbackground=FG, font=MONO, wrap="none", relief="flat", highlightthickness=0,
                     padx=8, pady=6, selectbackground=ACC2, **({"height": height} if height else {}))
         sb = ttk.Scrollbar(fr, orient="vertical", command=t.yview)
         t.follow = follow
@@ -335,7 +304,7 @@ class App:
             t.configure(yscrollcommand=sb.set)
         else:                                          # bez auto-przewijania, strzalka do nowych wierszy
             t.new_lines = 0
-            t.jump_btn = tk.Button(fr, text="↓", bg=ACC, fg="white", activebackground=ACC2, activeforeground="white",
+            t.jump_btn = tk.Button(fr, text="↓", bg=ACC, fg=ON_ACC, activebackground=ACC2, activeforeground=ON_ACC,
                                    relief="flat", bd=0, padx=12, pady=3, font=("Segoe UI Semibold", 10), cursor="hand2",
                                    command=lambda: self._jump_end(t))
             def on_scroll(first, last, t=t):
@@ -387,7 +356,7 @@ class App:
     def _build(self):
         hdr = ttk.Frame(self.root, style="Panel.TFrame", padding=(12, 8)); hdr.pack(fill="x")
         ttk.Label(hdr, text="Honda D16Y7 · tester K-line / ELM327", style="Title.TLabel").pack(side="left")
-        self.pill = tk.Label(hdr, text="  ROZŁĄCZONY  ", bg="#3a3d44", fg=FG, font=("Segoe UI Semibold", 9))
+        self.pill = tk.Label(hdr, text="  ROZŁĄCZONY  ", bg=ui_theme.CARD, fg=FG, font=("Segoe UI Semibold", 9))
         self.pill.pack(side="right")
 
         bar = ttk.Frame(self.root, style="Panel.TFrame", padding=(12, 4, 12, 10)); bar.pack(fill="x")
@@ -669,7 +638,7 @@ class App:
         self.step_state = {}
         for key, name, run, why in self._step_plan(kind, None):
             txt = ("○ " if run else "– ") + name + (f"  ({why})" if why else "")
-            self.step_lbl[key].configure(text=txt if len(txt) <= 84 else txt[:83] + "…", fg=FG if run else "#5d626b")
+            self.step_lbl[key].configure(text=txt if len(txt) <= 84 else txt[:83] + "…", fg=FG if run else ui_theme.OFF)
         for k, btns in self.adv_btns.items():
             for b in btns:
                 try:
@@ -686,7 +655,7 @@ class App:
         if not lb:
             return
         name = next(n for k, n, *_ in self.TEST_STEPS if k == key)
-        sym, col = {"run": ("▶", YELLOW), "ok": ("✓", GREEN), "err": ("✗", RED), "skip": ("–", "#5d626b"),
+        sym, col = {"run": ("▶", YELLOW), "ok": ("✓", GREEN), "err": ("✗", RED), "skip": ("–", ui_theme.OFF),
                     "todo": ("○", FG)}[state]
         txt = f"{sym} {name}" + (f"  ({info})" if info else "")
         lb.configure(text=txt if len(txt) <= 84 else txt[:83] + "…", fg=col)     # caly wynik jest w polu Wyniki i w raporcie
@@ -794,17 +763,17 @@ class App:
         ttk.Label(crow, text="Wykres").pack(side="left", padx=(0, 6)); self.chart_cbs = []
         for i in range(4):
             tk.Frame(crow, bg=SER[i], width=10, height=10).pack(side="left", padx=(4, 3))
-            c = ttk.Combobox(crow, width=10, state="readonly", values=["—"]); c.set((self.cfg.get("live_series") or ["—"] * 4)[i]); c.pack(side="left", padx=(0, 4))
+            c = ttk.Combobox(crow, width=7, state="readonly", values=["—"]); c.set((self.cfg.get("live_series") or ["—"] * 4)[i]); c.pack(side="left", padx=(0, 4))
             c.bind("<<ComboboxSelected>>", lambda e: self._chart_changed()); self.chart_cbs.append(c)
-        ttk.Label(crow, text="układ", style="Muted.TLabel").pack(side="left", padx=(12, 4))
+        ttk.Label(crow, text="układ", style="Muted.TLabel").pack(side="left", padx=(8, 4))
         self.layout_cb = ttk.Combobox(crow, width=9, state="readonly", values=["osobno", "razem", "X–Y"]); self.layout_cb.set(self.cfg.get("live_layout", "osobno"))
         self.layout_cb.pack(side="left"); self.layout_cb.bind("<<ComboboxSelected>>", lambda e: self._chart_changed())
-        ttk.Label(crow, text="czas", style="Muted.TLabel").pack(side="left", padx=(12, 4))
+        ttk.Label(crow, text="czas", style="Muted.TLabel").pack(side="left", padx=(8, 4))
         self.win_cb = ttk.Combobox(crow, width=7, state="readonly", values=list(self.LIVE_WIN)); self.win_cb.set(self.cfg.get("live_win", "1 min"))
         self.win_cb.pack(side="left"); self.win_cb.bind("<<ComboboxSelected>>", lambda e: self._chart_changed())
         self.pause_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(crow, text="zatrzymaj obraz", variable=self.pause_var).pack(side="left", padx=12)
-        self.canvas = tk.Canvas(f, bg="#0f1013", height=240, highlightthickness=0); self.canvas.pack(fill="both", expand=True)
+        self.canvas = tk.Canvas(f, bg=ui_theme.SURF, height=240, highlightthickness=0); self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", lambda e: self._draw_chart())
         self.live_on = False; self.live_rate = {}; self.live_target = {}; self.alm = {}; self._alm_since = {}; self._alm_on = set(); self._prof_applied = None
         self._live_kind = None; self._profiles_refresh(); self._live_mode_refresh()
@@ -1335,7 +1304,7 @@ class App:
                 self.be.close()
             except Exception:
                 self._ignored("Rozłącz: zamykanie adaptera")
-            self.be = None; self.conn_btn.configure(text="Połącz"); self._set_pill("ROZŁĄCZONY", "#3a3d44")
+            self.be = None; self.conn_btn.configure(text="Połącz"); self._set_pill("ROZŁĄCZONY", ui_theme.CARD)
             self.status.configure(text="rozłączono"); self._steps_refresh(); return
         kind = self.kind_var.get(); sim = self.sim_var.get(); mac = self.mac_var.get().strip()
         if mac and kind == "ELM" and not sim:             # MAC w formacie 00:1D:A5:68:98:8B
@@ -1360,7 +1329,7 @@ class App:
 
     def _on_connect_error(self, title, msg):
         self._connecting = False; self.conn_btn.state(["!disabled"]); self.conn_btn.configure(text="Połącz")
-        self._set_pill("ROZŁĄCZONY", "#3a3d44"); self.status.configure(text="Nie połączono. Sprawdź adapter i kliknij Połącz.")
+        self._set_pill("ROZŁĄCZONY", ui_theme.CARD); self.status.configure(text="Nie połączono. Sprawdź adapter i kliknij Połącz.")
         messagebox.showerror(title, msg)
 
     def _on_connected(self, be, kind, port, mac, sim):
@@ -1785,14 +1754,14 @@ class App:
         w = tk.Toplevel(self.root); self.perf_win = w; w.configure(bg=BG); w.geometry("980x640"); w.minsize(700, 480)
         w.title("Hamownia drogowa" if mode == "dyno" else "Przyspieszenie")
         top = ttk.Frame(w, padding=10); top.pack(fill="x")
-        self.perf_state = tk.Label(top, text="", bg="#3a3d44", fg=FG, font=("Segoe UI Semibold", 22), padx=14, pady=6); self.perf_state._nowrap = True
+        self.perf_state = tk.Label(top, text="", bg=ui_theme.CARD, fg=FG, font=("Segoe UI Semibold", 22), padx=14, pady=6); self.perf_state._nowrap = True
         self.perf_state.pack(side="left")
         self.perf_vals = tk.Label(top, text="", bg=BG, fg=FG, font=("Segoe UI Semibold", 22)); self.perf_vals._nowrap = True; self.perf_vals.pack(side="left", padx=20)
         if live:
             self.perf_btn = ttk.Button(top, text="■ Zakończ i zapisz", style="Accent.TButton", command=self.stop); self.perf_btn.pack(side="right")
         info = (E.PERF_INFO[mode] + " Płaska, pusta droga, zgodnie z limitem; program obsługuje pasażer.") if live else title
         ttk.Label(w, text=info, style="Muted.TLabel", padding=(10, 0), wraplength=940, justify="left").pack(fill="x")
-        self.perf_cv = tk.Canvas(w, bg="#0f1013", highlightthickness=0); self.perf_cv.pack(fill="both", expand=True, padx=10, pady=8)
+        self.perf_cv = tk.Canvas(w, bg=ui_theme.SURF, highlightthickness=0); self.perf_cv.pack(fill="both", expand=True, padx=10, pady=8)
         note = "Szacunek: moc = (masa × δ × a + opory) × v ÷ (1 − straty); masa i straty w Ustawieniach." if mode == "dyno" else "Prędkość z ECU (co 1 km/h), czasy interpolowane."
         ttk.Label(w, text=note, style="Muted.TLabel", padding=(10, 0, 10, 8)).pack(fill="x")
         self.perf_cv.bind("<Configure>", lambda e: self._perf_draw())
@@ -1802,8 +1771,8 @@ class App:
         if self.perf is None or self.perf_win is None or not self.perf_win.winfo_exists():
             return
         mode, st, v, runs = self.perf
-        txt, col = {"czekam": (("CZEKAM NA PEŁNY GAZ" if mode == "dyno" else "ZATRZYMAJ SIĘ"), "#3a3d44"), "gotowe": ("GOTOWE – RUSZAJ", "#1f6f3a"),
-                    "pomiar": ("● POMIAR", "#a32a25"), "koniec": ("KONIEC – zapisano" if runs else "KONIEC", "#3a3d44"), "log": ("Z LOGU", "#3a3d44")}[st]
+        txt, col = {"czekam": (("CZEKAM NA PEŁNY GAZ" if mode == "dyno" else "ZATRZYMAJ SIĘ"), ui_theme.CARD), "gotowe": ("GOTOWE – RUSZAJ", "#1f6f3a"),
+                    "pomiar": ("● POMIAR", "#a32a25"), "koniec": ("KONIEC – zapisano" if runs else "KONIEC", ui_theme.CARD), "log": ("Z LOGU", ui_theme.CARD)}[st]
         self.perf_state.configure(text=txt, bg=col)
         self.perf_vals.configure(text="   ".join(f"{v[k]:.0f} {u}" for k, u in (("rpm", "rpm"), ("spd", "km/h"), ("tps", "% gaz")) if k in v))
         if self._perf_key != (len(runs), st == "koniec"):
@@ -1827,10 +1796,10 @@ class App:
         X = lambda x: pl + (x - x0) / (x1 - x0) * (W - pl - pr); Y = lambda y: H - pb - y / y1 * (H - pt - pb)
         t = (int(x0 // xs) + (1 if x0 % xs else 0)) * xs
         while t <= x1:
-            c.create_line(X(t), pt, X(t), H - pb, fill="#23262c"); c.create_text(X(t), H - pb + 12, text=f"{t:g}", fill=MUTED, font=("Segoe UI", 9)); t += xs
+            c.create_line(X(t), pt, X(t), H - pb, fill=ui_theme.GRID); c.create_text(X(t), H - pb + 12, text=f"{t:g}", fill=MUTED, font=("Segoe UI", 9)); t += xs
         t = 0
         while t <= y1:
-            c.create_line(pl, Y(t), W - pr, Y(t), fill="#23262c"); c.create_text(pl - 6, Y(t), text=f"{t:g}", anchor="e", fill=MUTED, font=("Segoe UI", 9)); t += ys
+            c.create_line(pl, Y(t), W - pr, Y(t), fill=ui_theme.GRID); c.create_text(pl - 6, Y(t), text=f"{t:g}", anchor="e", fill=MUTED, font=("Segoe UI", 9)); t += ys
         c.create_text(W - pr, H - 10, text=xl, anchor="e", fill=MUTED, font=("Segoe UI", 9)); c.create_text(pl, pt - 12, text=yl, anchor="w", fill=MUTED, font=("Segoe UI", 9))
         if mode == "dyno":
             for px, py, lab in ((P.RATED_RPM, P.RATED_PS, f"katalog {P.RATED_PS:.0f} KM"), (P.RATED_NM_RPM, P.RATED_NM, f"katalog {P.RATED_NM:.0f} Nm")):
@@ -1843,15 +1812,15 @@ class App:
                 for idx, col in ((1, SER[1]), (2, SER[0])):
                     xy = [q for p in r["pts"] for q in (X(p[0]), Y(p[idx]))]
                     if len(xy) >= 4:
-                        c.create_line(*xy, fill=col if last else "#5a5f68", width=wd, smooth=True)
+                        c.create_line(*xy, fill=col if last else "#6e6e6e", width=wd, smooth=True)
             else:
                 z = r["res"].get("t0", r["spd"][0][0]); xy = [q for tt, v in zip(*r["spd"]) if tt >= z for q in (X(tt - z), Y(v))]
                 if len(xy) >= 4:
-                    c.create_line(*xy, fill=SER[0] if last else "#5a5f68", width=wd)
+                    c.create_line(*xy, fill=SER[0] if last else "#6e6e6e", width=wd)
         r = runs[-1]
         if mode == "dyno":
             for key, rk, _, col in (("ps", "ps_rpm", "KM", SER[1]), ("nm", "nm_rpm", "Nm", SER[0])):
-                x, y = X(r[rk]), Y(r[key]); c.create_oval(x - 5, y - 5, x + 5, y + 5, fill=col, outline="#0f1013", width=2)
+                x, y = X(r[rk]), Y(r[key]); c.create_oval(x - 5, y - 5, x + 5, y + 5, fill=col, outline=ui_theme.SURF, width=2)
             head = f"{r['ps']:.0f} KM @ {r['ps_rpm']:.0f}     {r['nm']:.0f} Nm @ {r['nm_rpm']:.0f}"
             sub = f"przejazd {r.get('nr', len(runs))} · {r['gear']}. bieg · {r['dur']:.1f} s · {r['n']} próbek" + (f" · z MAP {r['ps_map']:.0f} KM" if r.get("ps_map") else "")
             c.create_rectangle(W - 250, 12, W - 236, 20, fill=SER[1], outline=""); c.create_text(W - 230, 16, text="moc KM", anchor="w", fill=FG, font=("Segoe UI", 9))
@@ -2258,7 +2227,7 @@ class App:
         sb = ttk.Scrollbar(mid, orient="vertical", command=self.sens_tree.yview); self.sens_tree.configure(yscrollcommand=sb.set)
         self.sens_tree.pack(side="left", fill="both", expand=True); sb.pack(side="left", fill="y")
         self.sens_tree.tag_configure("grp", background=PANEL, foreground=ACC, font=("Segoe UI Semibold", 9))
-        self.sens_tree.tag_configure("calc", foreground=GREEN); self.sens_tree.tag_configure("std", foreground=MUTED); self.sens_tree.tag_configure("odd", background="#15171b")
+        self.sens_tree.tag_configure("calc", foreground=GREEN); self.sens_tree.tag_configure("std", foreground=MUTED); self.sens_tree.tag_configure("odd", background=ui_theme.ZEBRA)
         self.sens_tree.bind("<<TreeviewSelect>>", lambda e: self._sens_load()); self.sens_tree.bind("<Double-1>", lambda e: self.t_sens_read(False))
         lf = ttk.LabelFrame(f, text="Czujnik własny – pola jak w Car Scannerze; Header pusty = 686AF1, dodatkowo bit(A,3)", padding=8); lf.pack(fill="x", pady=(6, 4))
         self.sens_vars = {}
@@ -2902,14 +2871,14 @@ class App:
         ttk.Button(row2, text="Historia dojazdów", command=self.hist_show).pack(side="right", padx=4)
         self.trip_prof_lbl = ttk.Label(f, text="", style="Muted.TLabel"); self.trip_prof_lbl._wrap = True; self.trip_prof_lbl.pack(anchor="w", pady=(4, 0))
         self._profiles_refresh()
-        self.trip_banner = tk.Label(f, text="  GOTOWY", bg="#3a3d44", fg=FG, font=("Segoe UI Semibold", 17), anchor="w", padx=10, pady=6)
+        self.trip_banner = tk.Label(f, text="  GOTOWY", bg=ui_theme.CARD, fg=FG, font=("Segoe UI Semibold", 17), anchor="w", padx=10, pady=6)
         self.trip_banner.pack(fill="x", pady=(8, 4)); self.trip_tiles = {}
         def tiles(items, size, pady):
             tf = ttk.Frame(f); tf.pack(fill="x", pady=2)
             for i, (n, u) in enumerate(items):
                 card = tk.Frame(tf, bg=CARD); card.grid(row=0, column=i, padx=3, pady=2, sticky="nsew")
                 tf.grid_columnconfigure(i, weight=1, uniform="trip")
-                stripe = tk.Frame(card, bg=ACC if size > 20 else "#3a3d44", width=4); stripe.pack(side="left", fill="y")
+                stripe = tk.Frame(card, bg=ACC if size > 20 else ui_theme.CARD, width=4); stripe.pack(side="left", fill="y")
                 inner = tk.Frame(card, bg=CARD, padx=8, pady=pady); inner.pack(side="left", fill="both", expand=True)
                 h = tk.Label(inner, text=f"{n}  {u}", bg=CARD, fg=MUTED, font=("Segoe UI", 9)); h._nowrap = True; h.pack(anchor="w")
                 val = tk.Label(inner, text="--", bg=CARD, fg=FG, font=("Segoe UI Semibold", size), justify="left"); val._nowrap = True; val.pack(anchor="w")
@@ -2924,7 +2893,7 @@ class App:
         for c, t, wd in (("#0", "PID", 150), ("v", "wartość", 80), ("iv", "cel [s]", 60), ("act", "jest [s]", 70),
                          ("n", "odczytów", 70)):
             self.trip_tree.heading(c, text=t); self.trip_tree.column(c, width=wd, stretch=(c == "#0"))
-        self.trip_tree.tag_configure("off", foreground=MUTED); self.trip_tree.tag_configure("odd", background="#15171b")
+        self.trip_tree.tag_configure("off", foreground=MUTED); self.trip_tree.tag_configure("odd", background=ui_theme.ZEBRA)
         self.trip_tree.pack(fill="both", expand=True)
         box, self.tripbox = self._textbox(right); box.pack(fill="both", expand=True)
         self.tripbox.configure(font=("Consolas", 11))
@@ -3229,7 +3198,7 @@ class App:
         elif st == "link":
             b = ("  ● BRAK ADAPTERA · łączę ponownie, dane zapisane", "#a32a25")
         elif st == "koniec":
-            b = ("  ■ ZAKOŃCZONO", "#3a3d44")
+            b = ("  ■ ZAKOŃCZONO", ui_theme.CARD)
         else:
             b = ("  ● START · odczyt stanu ECU…", "#8a5a00")
         if s.get("err_n"):
@@ -3297,7 +3266,7 @@ class App:
         self.log_tree.tag_configure("grp", background=PANEL, foreground=ACC, font=("Segoe UI Semibold", 9))
         self.log_tree.tag_configure("ecu", foreground=FG)
         self.log_tree.tag_configure("calc", foreground=GREEN)
-        self.log_tree.tag_configure("odd", background="#15171b")
+        self.log_tree.tag_configure("odd", background=ui_theme.ZEBRA)
         zr = ttk.Frame(right); zr.pack(fill="x")
         ttk.Label(zr, text="zakres od", style="Muted.TLabel").pack(side="left")
         self.log_from = tk.DoubleVar(value=0); self.log_to = tk.DoubleVar(value=100)
@@ -3306,7 +3275,7 @@ class App:
             if v is self.log_from:
                 ttk.Label(zr, text="do", style="Muted.TLabel").pack(side="left")
         ttk.Button(zr, text="Cały", command=lambda: (self.log_from.set(0), self.log_to.set(100), self.log_plot())).pack(side="left")
-        self.log_cv = tk.Canvas(right, bg="#0f1013", highlightthickness=0); self.log_cv.pack(fill="both", expand=True, pady=(4, 0))
+        self.log_cv = tk.Canvas(right, bg=ui_theme.SURF, highlightthickness=0); self.log_cv.pack(fill="both", expand=True, pady=(4, 0))
         self.log_cv.bind("<Configure>", lambda e: self.log_plot()); self.log_cv.bind("<Motion>", self._log_cursor)
         box, self.log_text = self._textbox(right, height=9); box.pack(fill="x", pady=(4, 0))
         self.log_text.configure(wrap="word")
@@ -3462,7 +3431,7 @@ class App:
                 pts = ([(ta, prev[-1][1])] if prev else []) + pts
                 if pts and pts[-1][0] < end:
                     pts.append((end, pts[-1][1]))
-            c.create_rectangle(pl, y0 + 19, W - pr, y0 + ph - 4, outline="#262a31")
+            c.create_rectangle(pl, y0 + 19, W - pr, y0 + ph - 4, outline=ui_theme.GRID)
             if not pts:
                 c.create_text(pl + 8, y0 + 14, anchor="w", fill=cols[k], text=f"{n}: brak danych w zakresie"); continue
             vs = [v for _, v in pts]; lo, hi = min(vs), max(vs)
@@ -3492,7 +3461,7 @@ class App:
             ticks = [x for x in cat if lo <= x <= hi] if cat else self._nice_ticks(lo, hi, max(2, min(8, int(ph / 24))))
             for tv in ticks:
                 yy = xy(ta, tv)[1]
-                c.create_line(pl, yy, W - pr, yy, fill="#5a5f68" if (not cat and abs(tv) < 1e-12 and lo < 0 < hi) else "#23262c",
+                c.create_line(pl, yy, W - pr, yy, fill="#6e6e6e" if (not cat and abs(tv) < 1e-12 and lo < 0 < hi) else ui_theme.GRID,
                               dash=() if cat else (2, 4))
                 c.create_text(pl - 4, yy, anchor="e", fill=MUTED, font=("Segoe UI", 8),
                               text=cat[tv] if cat else f"{tv:.6g}")
@@ -3577,7 +3546,7 @@ class App:
         cur = {c.get(): SER[i] for i, c in enumerate(self.chart_cbs)}
         tc = self._tile_cache                               # 5.11: widzety zmieniane tylko, gdy zmienil sie tekst / kolor
         for n, (stripe, lab, mml) in self.tiles.items():
-            sb = cur.get(n, "#3a3d44")                          # pasek = kolor serii na wykresie
+            sb = cur.get(n, ui_theme.CARD)                          # pasek = kolor serii na wykresie
             if tc.get((n, "s")) != sb:
                 stripe.configure(bg=sb); tc[(n, "s")] = sb
             v = vals.get(n)
@@ -3586,7 +3555,7 @@ class App:
             col = self._color(n, v); a, b, cnt = rate.get(n, (now, now, 0))
             stale = self.live_on and now - b > max(3 * self.live_target.get(n, 1.0), 1.0)      # 5.14: starsza niz 3 docelowe odstepy = szara
             if stale:
-                col = "#5d626b"
+                col = ui_theme.OFF
             s_ = LOOP_TXT.get(int(v), f"{v:.0f}") if n in ("FuelSys", "Petla") else f"{v:.2f}" if n.startswith("O2") else (f"{v:.1f}" if abs(v) < 1000 else f"{v:.0f}")
             txt = (s_, col if col != ACC else FG)
             if tc.get((n, "v")) != txt:
@@ -3639,9 +3608,9 @@ class App:
             (x0, x1), (y0, y1) = (self._axis([p[i] for p in pts]) for i in (0, 1)); pt, pb = 26, 34
             XX = lambda v: pl + (v - x0) / (x1 - x0) * (W - pl - pr); YY = lambda v: H - pb - (v - y0) / (y1 - y0) * (H - pt - pb)
             for tv in self._nice_ticks(x0, x1, 8):
-                c.create_line(XX(tv), pt, XX(tv), H - pb, fill="#23262c"); c.create_text(XX(tv), H - pb + 10, text=f"{tv:g}", fill=MUTED, font=("Segoe UI", 8))
+                c.create_line(XX(tv), pt, XX(tv), H - pb, fill=ui_theme.GRID); c.create_text(XX(tv), H - pb + 10, text=f"{tv:g}", fill=MUTED, font=("Segoe UI", 8))
             for tv in self._nice_ticks(y0, y1, 6):
-                c.create_line(pl, YY(tv), W - pr, YY(tv), fill="#23262c"); c.create_text(pl - 5, YY(tv), text=f"{tv:g}", anchor="e", fill=MUTED, font=("Segoe UI", 8))
+                c.create_line(pl, YY(tv), W - pr, YY(tv), fill=ui_theme.GRID); c.create_text(pl - 5, YY(tv), text=f"{tv:g}", anchor="e", fill=MUTED, font=("Segoe UI", 8))
             for x, y in pts:
                 c.create_oval(XX(x) - 2, YY(y) - 2, XX(x) + 2, YY(y) + 2, fill=col, outline="")
             x, y = pts[-1]; c.create_oval(XX(x) - 6, YY(y) - 6, XX(x) + 6, YY(y) + 6, outline=FG, width=2)
@@ -3662,13 +3631,13 @@ class App:
                         if Y(a) - Y(b) > 12:
                             c.create_text(W - pr - 4, Y(b) + 2, anchor="ne", text=lab, fill=MUTED, font=("Segoe UI", 7))
                 for tv in self._nice_ticks(lo, hi, max(2, int((bot - top) / 28))):
-                    c.create_line(pl, Y(tv), W - pr, Y(tv), fill="#23262c"); c.create_text(pl - 5, Y(tv), text=f"{tv:g}", anchor="e", fill=MUTED, font=("Segoe UI", 8))
+                    c.create_line(pl, Y(tv), W - pr, Y(tv), fill=ui_theme.GRID); c.create_text(pl - 5, Y(tv), text=f"{tv:g}", anchor="e", fill=MUTED, font=("Segoe UI", 8))
                 c.create_rectangle(pl, i * ph + 5, pl + 8, i * ph + 13, fill=col, outline="")
                 c.create_text(pl + 13, i * ph + 9, anchor="w", fill=FG, font=("Segoe UI Semibold", 9), text=f"{k}  {val(k, vs[-1])} {unit(k)}    min {val(k, min(vs))}   max {val(k, max(vs))}")
             else:
                 if i == 0:
                     for q in range(0, 101, 25):
-                        y = bot - q / 100 * (bot - top); c.create_line(pl, y, W - pr, y, fill="#23262c"); c.create_text(pl - 5, y, text=f"{q} %", anchor="e", fill=MUTED, font=("Segoe UI", 8))
+                        y = bot - q / 100 * (bot - top); c.create_line(pl, y, W - pr, y, fill=ui_theme.GRID); c.create_text(pl - 5, y, text=f"{q} %", anchor="e", fill=MUTED, font=("Segoe UI", 8))
                 x = pl + i * (W - pl - pr) / 4; c.create_rectangle(x, 5, x + 8, 13, fill=col, outline="")
                 c.create_text(x + 13, 9, anchor="w", fill=FG, font=("Segoe UI Semibold", 9), text=f"{k} {val(k, vs[-1])}  ({val(k, lo)}–{val(k, hi)})")
             c.create_line(*[q for t, v in p for q in (X(t), Y(v))], fill=col, width=2)
@@ -3887,11 +3856,8 @@ class App:
         self.root.destroy()
 
 if __name__ == "__main__":
+    ui_theme.enable_dpi()
     root = tk.Tk()
-    try:
-        root.tk.call("tk", "scaling", 1.25)
-    except Exception:
-        pass
     app = App(root)
     if "--dojazd" in sys.argv[1:]:                        # skrot: start.bat --dojazd
         root.after(1500, app.commute_start)
