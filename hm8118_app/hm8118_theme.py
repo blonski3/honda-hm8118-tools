@@ -154,7 +154,8 @@ def apply_theme(root, mode="dark", zoom=1.0):
         import sv_ttk
         sv_ttk.set_theme(mode, root)
         # the theme's own handlers would put its colours into the option database and override the styles below
-        root.tk.eval("bind [winfo class .] <<ThemeChanged>> {}; foreach c {TEntry TCombobox TSpinbox} {bind $c <<ThemeChanged>> {}}")
+        if hasattr(root.tk, "eval"):  # not in the headless tests
+            root.tk.eval("bind [winfo class .] <<ThemeChanged>> {}; foreach c {TEntry TCombobox TSpinbox} {bind $c <<ThemeChanged>> {}}")
         modern = True
     except ImportError:
         modern = False
