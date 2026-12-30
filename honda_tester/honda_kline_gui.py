@@ -2037,7 +2037,7 @@ class App:
         if self.perf is None or self.perf_win is None or not self.perf_win.winfo_exists():
             return
         mode, st, _v, runs = self.perf; c = self.perf_cv; c.delete("all")
-        W, H = max(c.winfo_width(), 300), max(c.winfo_height(), 200); pl, pr, pt, pb = 56, 20, 76, 40; cmp_ = None; res = None
+        W, H = max(c.winfo_width(), 300), max(c.winfo_height(), 200); px = ui_theme.px; pl, pr, pt, pb = px(56), px(20), px(76), px(40); cmp_ = None; res = None
         if mode == "dyno":
             if runs:
                 res = self.perf_res = P.dyno_result(runs, self._amb(), runs[0].get("patm")); self.perf_txt.configure(text="\n".join(P.dyno_lines(res)[1:]))
@@ -2055,18 +2055,18 @@ class App:
         elif mode == "coast":
             x0, x1, y1 = 0, max([30.0] + [r["spd"][0][-1] - r["spd"][0][0] for r in runs]) * 1.05, 100; xs, ys, xl, yl = 5 if x1 < 70 else 10, 20, "s", "km/h"
             r = P.coast_result(runs, self._amb())
-            self.perf_txt.configure(text=self._coast_text(r) if r else "Wynik pojawi się po wybiegu w obie strony. Opory silnika i skrzyni na luzie wchodzą do oporu toczenia.")
+            self.perf_txt.configure(text=self._coast_text(r) if r else "Wynik pojawi się po wybiegu w obie strony. Opór skrzyni na luzie wchodzi do oporu toczenia.")
         else:
             tm = max([10.0] + [r["spd"][0][-1] - r["res"].get("t0", r["spd"][0][0]) for r in runs]); x0, x1, y1 = 0, tm * 1.05, 120; xs, ys, xl, yl = (1 if tm < 16 else 5), 20, "s", "km/h"
             y1 = max([y1] + [max(r["spd"][1]) * 1.1 for r in runs]); self.perf_txt.configure(text="Prędkość z ECU (co 1 km/h), czasy interpolowane.")
         X = lambda x: pl + (x - x0) / (x1 - x0) * (W - pl - pr); Y = lambda y: H - pb - y / y1 * (H - pt - pb)
         t = (int(x0 // xs) + (1 if x0 % xs else 0)) * xs
         while t <= x1:
-            c.create_line(X(t), pt, X(t), H - pb, fill=GRIDC); c.create_text(X(t), H - pb + 12, text=f"{t:g}", fill=MUTED, font=("Segoe UI", 9)); t += xs
+            c.create_line(X(t), pt, X(t), H - pb, fill=GRIDC); c.create_text(X(t), H - pb + px(12), text=f"{t:g}", fill=MUTED, font=("Segoe UI", 9)); t += xs
         t = 0
         while t <= y1:
-            c.create_line(pl, Y(t), W - pr, Y(t), fill=GRIDC); c.create_text(pl - 6, Y(t), text=f"{t:g}", anchor="e", fill=MUTED, font=("Segoe UI", 9)); t += ys
-        c.create_text(W - pr, H - 10, text=xl, anchor="e", fill=MUTED, font=("Segoe UI", 9)); c.create_text(pl, pt - 12, text=yl, anchor="w", fill=MUTED, font=("Segoe UI", 9))
+            c.create_line(pl, Y(t), W - pr, Y(t), fill=GRIDC); c.create_text(pl - px(6), Y(t), text=f"{t:g}", anchor="e", fill=MUTED, font=("Segoe UI", 9)); t += ys
+        c.create_text(W - pr, H - px(10), text=xl, anchor="e", fill=MUTED, font=("Segoe UI", 9)); c.create_text(pl, pt - px(12), text=yl, anchor="w", fill=MUTED, font=("Segoe UI", 9))
         if not runs:
             c.create_text(W / 2, H / 2, text="wykres pojawi się po pierwszym przejeździe" if st != "koniec" else "brak zaliczonego przejazdu", fill=MUTED, font=("Segoe UI", 12)); return
         line = lambda pts, idx, col, **k: c.create_line(*[q for p in pts for q in (X(p[0]), Y(p[idx]))], fill=col, smooth=True, **k) if len(pts) >= 2 else None
@@ -2088,12 +2088,12 @@ class App:
             head = f"{res['ps']:.0f} ± {res['ps_pm']:.0f} KM @ {res['ps_rpm']:.0f}     {res['nm']:.0f} ± {res['nm_pm']:.0f} Nm @ {res['nm_rpm']:.0f}     ocena {res['grade']}"
             sub = (f"średnia z par: {res['n_pairs']}" if res["pair"] else "jeden przejazd") + f" · {res['gear']}. bieg · przejazdy: {len(runs)} · {res['n']} próbek" \
                 + (f" · przerywana: {self.perf_cmp.get()} – {cmp_['ps']:.0f} KM, {cmp_['nm']:.0f} Nm" if cmp_ else "")
-            c.create_rectangle(W - 250, 12, W - 236, 20, fill=SER[1], outline=""); c.create_text(W - 230, 16, text="moc KM", anchor="w", fill=FG, font=("Segoe UI", 9))
-            c.create_rectangle(W - 160, 12, W - 146, 20, fill=SER[0], outline=""); c.create_text(W - 140, 16, text="moment Nm", anchor="w", fill=FG, font=("Segoe UI", 9))
+            c.create_rectangle(W - px(250), px(12), W - px(236), px(20), fill=SER[1], outline=""); c.create_text(W - px(230), px(16), text="moc KM", anchor="w", fill=FG, font=("Segoe UI", 9))
+            c.create_rectangle(W - px(160), px(12), W - px(146), px(20), fill=SER[0], outline=""); c.create_text(W - px(140), px(16), text="moment Nm", anchor="w", fill=FG, font=("Segoe UI", 9))
         elif mode == "coast":
             for i, r in enumerate(runs):
                 z = r["spd"][0][0]; c.create_line(*[q for tt, v in self._steps(r["spd"]) for q in (X(tt - z), Y(v))], fill=SER[i % len(SER)], width=2)
-                c.create_rectangle(W - 150 * (i + 1), 12, W - 150 * (i + 1) + 14, 20, fill=SER[i % len(SER)], outline=""); c.create_text(W - 150 * (i + 1) + 20, 16, text=f"wybieg {r['nr']} ({'tam' if r['dir'] > 0 else 'powrót'})", anchor="w", fill=FG, font=("Segoe UI", 9))
+                c.create_rectangle(W - px(150) * (i + 1), px(12), W - px(150) * (i + 1) + px(14), px(20), fill=SER[i % len(SER)], outline=""); c.create_text(W - px(150) * (i + 1) + px(20), px(16), text=f"wybieg {r['nr']} ({'tam' if r['dir'] > 0 else 'powrót'})", anchor="w", fill=FG, font=("Segoe UI", 9))
             head = f"wybiegi: {len(runs)}"; sub = "prędkość na luzie, od 90 do 50 km/h"
         else:
             for i, r in enumerate(runs):
@@ -2103,9 +2103,9 @@ class App:
             r = runs[-1]; q = r["res"]; head = "     ".join(f"{k[0]}–{k[1]}: {q[k]:.1f} s" for k in ((0, 50), (0, 100), (60, 100)) if k in q) or "bez pełnego pomiaru"
             sub = f"przejazd {r.get('nr', len(runs))}" + "".join(f" · {g:.0f} m: {z[0]:.1f} s, {z[1]:.0f} km/h" for g, z in q.get("dist", {}).items())
         if mode == "dyno":
-            for px, py, lab in ((P.RATED_RPM, P.RATED_PS, f"katalog {P.RATED_PS:.0f} KM"), (P.RATED_NM_RPM, P.RATED_NM, f"katalog {P.RATED_NM:.0f} Nm")):
-                c.create_text(X(px), Y(py), text="★", fill=MUTED, font=("Segoe UI", 12)); c.create_text(X(px) + 9, Y(py) - 9, text=lab, fill=MUTED, font=("Segoe UI", 8), anchor="w" if X(px) < W - 130 else "e")
-        c.create_text(pl, 16, text=head, anchor="w", fill=FG, font=("Segoe UI Semibold", 15)); c.create_text(pl, 38, text=sub, anchor="w", fill=MUTED, font=("Segoe UI", 9))
+            for rx, py, lab in ((P.RATED_RPM, P.RATED_PS, f"katalog {P.RATED_PS:.0f} KM"), (P.RATED_NM_RPM, P.RATED_NM, f"katalog {P.RATED_NM:.0f} Nm")):
+                c.create_text(X(rx), Y(py), text="★", fill=MUTED, font=("Segoe UI", 12)); c.create_text(X(rx) + 9, Y(py) - 9, text=lab, fill=MUTED, font=("Segoe UI", 8), anchor="w" if X(rx) < W - px(130) else "e")
+        c.create_text(pl, px(16), text=head, anchor="w", fill=FG, font=("Segoe UI Semibold", 15)); c.create_text(pl, px(38), text=sub, anchor="w", fill=MUTED, font=("Segoe UI", 9))
 
     # ================================================================ most Wi-Fi: Car Scanner na telefonie z danymi Hondy
     def t_bridge(self):

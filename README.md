@@ -4,7 +4,7 @@ Dwie niezależne aplikacje na Windows 11 (Python 3.12, Tkinter).
 
 | Katalog | Co to jest | Najnowsza wersja w repo | Następna |
 |---|---|---|---|
-| [`honda_tester/`](honda_tester/) | Diagnostyka Hondy Civic EJ6 1996 (D16Y7) przez ELM327 lub kabel KKL: Live, trasa, logi, testy | **5.14** | 5.15 |
+| [`honda_tester/`](honda_tester/) | Diagnostyka Hondy Civic EJ6 1996 (D16Y7) przez ELM327 lub kabel KKL: Live, trasa, logi, moc, testy | **5.15** | P7, po wyborze użytkownika |
 | [`hm8118_app/`](hm8118_app/) | Pomiar kondensatorów mostkiem LCR HM8118: C / ESR, partie, formowanie (DP832A), wykresy, raport HTML | **0.12** | |
 | [`docs/`](docs/) | Dokumenty z planem prac dla obu aplikacji | | |
 
@@ -17,14 +17,28 @@ Dwie niezależne aplikacje na Windows 11 (Python 3.12, Tkinter).
 
 Biblioteki doinstalują się same. Obie aplikacje mają tryb symulatora, więc działają bez sprzętu.
 
+## Honda Tester
+
+![Live](docs/screenshots/honda_live.png)
+![Moc i moment](docs/screenshots/honda_moc.png)
+
+Zrzuty z symulatora.
+
+- **Live**: kafelki, wykresy i alarmy; profile ustalają, co i jak często jest czytane.
+- **Trasa i Dojazd**: nagrywanie jazdy do CSV w formacie Car Scannera, raport i historia przejazdów.
+- **Logi**: wykresy, pokrycie danych, analiza, wykresy PNG, tabela do Excela.
+- **Osiągi**: moc i moment z pary przejazdów (zakres, ocena A/B/C, SAE J1349), przyspieszenie, opory auta z wybiegu.
+- **Testy**: kody błędów, monitory, sondy O2, ładowanie, „Wszystkie testy” z raportem i bazą auta.
+- **Protokół Hondy** przez kabel KKL: czas wtrysku, IACV, ELD, alternator.
+
 ## Kolejność wersji: honda_tester
 
 | Wersja | Stan |
 |---|---|
 | 5.12 | Starsza. Do niej odnosi się dokument o Civicu |
 | 5.13 | Pierwszy commit w repo. To 5.12 z wersją w nazwie pliku CSV i bez komunikatu o Moście Wi-Fi |
-| **5.14** | **Najnowsza, kod w repo.** P1–P3: pokrycie danych i czytelne komunikaty, profile odczytu, Live z alarmami |
-| 5.15 | Plan: P4–P6 (moc i moment, Ustawienia, symulator) |
+| 5.14 | P1–P3: pokrycie danych i czytelne komunikaty, profile odczytu, Live z alarmami |
+| **5.15** | **Najnowsza, kod w repo.** P4–P6: pomiar mocy parami w obie strony, wybieg, baza auta, nowe Ustawienia, realistyczny symulator, wygląd Windows 11. Testowana na symulatorach ELM i KKL, bez auta i bez Windows. Zmiany: [README_PL.md](honda_tester/README_PL.md) |
 | później | P7: nowe funkcje, po wyborze użytkownika |
 
 Uwaga: [dokument o Civicu](docs/Weryfikacja_statusu_Civic_EJ6.md) nazywa pierwszy etap „5.13”. Ten numer jest już zajęty, więc etapy z dokumentu są przesunięte o jeden: 5.13 → 5.14, 5.14 → 5.15.
