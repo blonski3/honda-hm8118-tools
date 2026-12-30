@@ -14,10 +14,10 @@ except ImportError:
 
 import hm8118_core as core
 from hm8118_core import fmt_si, fmt_uF, fmt_freq, fmt_ohm
+import hm8118_analysis as ana
+import reform_dp832 as reform
+from hm8118_ui import BIN_COLORS, C, UiExt
 
-C = {"bg": "#1e1f22", "panel": "#2b2d31", "field": "#383a40", "fg": "#e6e6e6", "dim": "#9aa0a6",
-     "accent": "#4fc3f7", "ok": "#4caf50", "warn": "#ffb300", "reject": "#ef5350", "sel": "#0d47a1",
-     "tile": "#232428"}
 FONT = ("Segoe UI", 11)
 FONT_B = ("Segoe UI", 11, "bold")
 FONT_BIG = ("Segoe UI", 22, "bold")
@@ -46,6 +46,9 @@ def apply_dark_theme(root):
     st.configure("TLabel", background=C["bg"], foreground=C["fg"])
     st.configure("Panel.TLabel", background=C["panel"])
     st.configure("Dim.TLabel", foreground=C["dim"], background=C["panel"])
+    st.configure("Hint.TLabel", foreground=C["dim"], background=C["panel"], font=("Segoe UI", 9))
+    st.configure("Sect.TButton", anchor="w", font=FONT_B, padding=(8, 5), foreground=C["accent"])
+    st.configure("BigRes.TLabel", font=("Segoe UI", 22, "bold"), background=C["tile"])
     st.configure("H.TLabel", font=("Segoe UI", 12, "bold"), foreground=C["accent"], background=C["panel"])
     st.configure("Big.TLabel", font=FONT_BIG, background=C["panel"])
     st.configure("Mid.TLabel", font=FONT_MID, background=C["panel"])
@@ -106,7 +109,9 @@ def _fnum(v, fmt=".4f"):
     return "—" if v is None or not math.isfinite(v) else format(v, fmt)
 
 
-class App(tk.Tk):
+class App(UiExt, tk.Tk):
+    CAP_TYPES = CAP_TYPES
+
     def __init__(self):
         super().__init__()
         self.title(f"HM8118 LCR — capacitor tester   v{core.APP_VERSION}   ·   {core.APP_AUTHOR}")
@@ -143,7 +148,13 @@ class App(tk.Tk):
         self._iid_of = {}  # batch part id -> tree row
         self._tip = None  # hover tooltip on the batch plot
         self._tip_key = None
+        self.op_name = None  # running operation, for messages
+        self._after_reform = False  # a part was charged by the DP832A: ask before the next measurement
+        self._reform = None
+        self._sort = (None, False)  # table sorting (column, descending); None = measurement order
         self._build()
+        self.bind_shortcuts()
+        self.restore_window()
         self.after(50, self._poll)
         self.after(250, self._offer_restore)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -173,16 +184,23 @@ class App(tk.Tk):
             pass
         self.after(40, self._poll)
 
-    def run_job(self, fn, *a, need_inst=True, done=None, wait=False):
+    def busy_text(self):
+        return f"{self.op_name or 'A measurement'} is running – wait, or press Esc to stop it"
+
+    def run_job(self, fn, *a, need_inst=True, done=None, wait=False, name="Measurement", long=None):
+        """name: for messages. long: 'bar' = running progress bar, 'steps' = the job sets the progress itself."""
         if self.busy:
             if wait:
-                self.after(100, lambda: self.run_job(fn, *a, need_inst=need_inst, done=done, wait=True))
+                self.after(100, lambda: self.run_job(fn, *a, need_inst=need_inst, done=done, wait=True, name=name, long=long))
             else:
-                self.status("Busy…", C["warn"])
+                self.status(self.busy_text(), C["warn"])
             return False
         if need_inst and not self.inst:
-            self.status("Not connected — open ⚙ Setup", C["reject"]); self.show_drawer(True); return False
+            self.status("Not connected – open ⚙ Setup or enable Simulator", C["reject"]); self.show_drawer(True); return False
         self.busy = True
+        self.op_name = name
+        if long:
+            self.op_begin(name, long == "bar")
         self.stop_flag.clear()
 
         def w():
@@ -192,10 +210,12 @@ class App(tk.Tk):
                 self.ui(self.status, str(e), C["warn"])
                 self.ui(self.log, f"{e}  raw: {e.raw!r}")
             except Exception as e:
-                self.ui(self.status, f"Error: {e}", C["reject"])
+                self.ui(self.status, core.user_error(e), C["reject"])
                 self.ui(self.log, traceback.format_exc())
             finally:
                 self.busy = False
+                if long:
+                    self.ui(self.op_end)
                 if done:
                     self.ui(done)
         threading.Thread(target=w, daemon=True).start()
@@ -239,8 +259,6 @@ class App(tk.Tk):
         self.conn_dot.pack(side="left")
         self.conn_lbl = ttk.Label(top, text="Disconnected", style="Panel.TLabel", font=FONT_B)
         self.conn_lbl.pack(side="left", padx=(4, 20))
-        self.status_lbl = ttk.Label(top, text="", style="Panel.TLabel")
-        self.status_lbl.pack(side="left", fill="x", expand=True)
         ttk.Label(top, text="⚠ Discharge capacitors before connecting", style="Panel.TLabel",
                   foreground=C["warn"], font=FONT_B).pack(side="right", padx=(10, 10))
         ttk.Label(top, text=f"v{core.APP_VERSION} · {core.APP_AUTHOR}", style="Dim.TLabel").pack(side="right", padx=(10, 2))
@@ -248,8 +266,14 @@ class App(tk.Tk):
         ttk.Button(top, text="\U0001F4C4 HTML report", command=self.make_report).pack(side="right", padx=3)
         ttk.Button(top, text="Load session", command=self.load_session).pack(side="right", padx=3)
         ttk.Button(top, text="Save session", command=self.save_session).pack(side="right", padx=3)
-        self.prog = ttk.Progressbar(top, length=160, mode="determinate")
+        # second row: Stop and progress first, so that a long status text never pushes them out
+        row = ttk.Frame(self, style="Panel.TFrame", padding=(14, 0, 10, 6)); row.pack(side="top", fill="x")
+        self.btn_stop = ttk.Button(row, text="■ Stop (Esc)", command=self.stop_all, state="disabled")
+        self.btn_stop.pack(side="right", padx=3)
+        self.prog = ttk.Progressbar(row, length=260, mode="determinate")
         self.prog.pack(side="right", padx=10)
+        self.status_lbl = ttk.Label(row, text="", style="Panel.TLabel")
+        self.status_lbl.pack(side="left", fill="x", expand=True)
 
         # shared capacitor description (meter + batch)
         self.v_nom = tk.StringVar(value=NO_V)  # no default - user enters the part under test
@@ -306,7 +330,7 @@ class App(tk.Tk):
         if show is None:
             show = not vis
         if show and not vis:
-            self.drawer.place(relx=1.0, rely=0.0, anchor="ne", relheight=1.0, width=370)
+            self.drawer.place(relx=1.0, rely=0.0, anchor="ne", relheight=1.0, width=420)
             self.drawer.lift()
             self._drawer_on = True
         elif not show and vis:
@@ -339,8 +363,10 @@ class App(tk.Tk):
         hdr = ttk.Frame(d, style="Panel.TFrame"); hdr.pack(fill="x")
         ttk.Label(hdr, text="Setup", style="H.TLabel").pack(side="left")
         ttk.Button(hdr, text="✕", width=3, command=lambda: self.show_drawer(False)).pack(side="right")
+        ttk.Button(hdr, text="Shortcuts (F1)", command=self.show_shortcuts).pack(side="right", padx=4)
+        d = self.build_scrolled_drawer(d)
 
-        g = ttk.LabelFrame(d, text="Connection", padding=8); g.pack(fill="x", pady=6)
+        g = self.section(d, "Connection", True)
         self.v_port = tk.StringVar(value=self.cfg.get("port", ""))
         self.cb_port = self._row(g, "Port", lambda f: ttk.Combobox(f, textvariable=self.v_port, width=22), lw=8)
         self.v_baud = tk.StringVar(value=str(self.cfg.get("baud", 9600)))
@@ -359,43 +385,46 @@ class App(tk.Tk):
         ttk.Button(bf2, text="Disconnect", command=self.disconnect).pack(side="left", expand=True, fill="x", padx=1)
         self.refresh_ports()
 
-        m = ttk.LabelFrame(d, text="Measurement", padding=8); m.pack(fill="x", pady=6)
+        m = self.section(d, "Measurement", True)
         self.v_level = tk.StringVar(value=str(self.cfg.get("level_v", 1.0)))
         self._row(m, "AC level [V]", lambda f: ttk.Combobox(f, textvariable=self.v_level, values=["0.05", "0.1", "0.25", "0.5", "1.0", "1.5"], width=8))
+        self.hint(m, "AC test level, 0.05–1.5 V. Default 1.0")
         self.v_rate = tk.StringVar(value=["Fast", "Medium", "Slow"][self.cfg.get("rate", 1)])
         self._row(m, "Rate", lambda f: ttk.Combobox(f, textvariable=self.v_rate, values=["Fast", "Medium", "Slow"], state="readonly", width=8))
+        self.hint(m, "About 14 / 8 / 1.5 readings per second. Default Medium; sweeps always use Fast.")
         self.v_avg = tk.StringVar(value="1")
         self._row(m, "Averaging", lambda f: ttk.Combobox(f, textvariable=self.v_avg, values=["1", "2", "4", "8"], width=8))
+        self.hint(m, "Readings averaged in the app. Default 1")
         self.v_mmode = tk.StringVar(value={"Z-THETA": "Z-θ"}.get(self.cfg.get("meas_mode", "C-R"), "C-R"))
         self._row(m, "Bridge readout", lambda f: ttk.Combobox(f, textvariable=self.v_mmode, values=["Z-θ", "C-R"], state="readonly", width=8))
-        ttk.Label(m, text="Z-θ (recommended): independent of the bridge's\nseries/parallel setting; all values computed here.",
-                  style="Dim.TLabel").pack(anchor="w")
+        self.hint(m, "Default Z-θ: independent of the bridge's series / parallel setting; all values are calculated in the app.")
         self.lbl_circ = ttk.Label(m, text="", style="Dim.TLabel", justify="left"); self.lbl_circ.pack(anchor="w", pady=(2, 0))
         self._circ_info()
         self.v_sync = tk.BooleanVar(value=self.cfg.get("sync_read", True))
         ttk.Checkbutton(m, text="Synchronous read (STRT + *WAI)", variable=self.v_sync).pack(anchor="w", pady=2)
-        self.v_settle = tk.StringVar(value=str(self.cfg.get("settle_s", 0.35)))
-        self._row(m, "Settle [s]", lambda f: ttk.Entry(f, textvariable=self.v_settle, width=8))
+        self.hint(m, "A new measurement is started and awaited for every reading. Default on")
         self.v_xlog = tk.StringVar(value="Log" if self.cfg.get("x_log", True) else "Linear")
         xc = self._row(m, "Freq. sweep X", lambda f: ttk.Combobox(f, textvariable=self.v_xlog, values=["Log", "Linear"], state="readonly", width=8))
         xc.bind("<<ComboboxSelected>>", lambda e: self._xlog_changed())
         ttk.Button(m, text="Apply to instrument", command=self.apply_meas).pack(fill="x", pady=(6, 2))
         ttk.Button(m, text="Open / Short calibration wizard…", command=self.open_cal_wizard).pack(fill="x", pady=2)
+        ttk.Button(m, text="Reset to tested defaults", command=self.reset_meas).pack(fill="x", pady=2)
 
-        e = ttk.LabelFrame(d, text="Capacitor evaluation (used parts)", padding=8); e.pack(fill="x", pady=6)
+        e = self.section(d, "Capacitor evaluation (used parts)", True)
         self.v_ev = {}
-        for key, lab in (("tol_pct", "Tolerance ±%"), ("esr_cat_warn", "ESR/catalog warn"),
-                         ("esr_cat_reject", "ESR/catalog reject"), ("esr_med_warn", "ESR/median warn"),
-                         ("esr_med_reject", "ESR/median reject"), ("ref_reject", "tanδ/spec mark ⓘ")):
+        for key, lab, desc in (("tol_pct", "C tolerance ±%", "REJECT outside"), ("esr_cat_warn", "ESR/ref WARN ×", "vs typical used part"),
+                               ("esr_cat_reject", "ESR/ref REJECT ×", "vs typical used part"),
+                               ("esr_med_warn", "ESR/median WARN ×", "vs this batch"), ("esr_med_reject", "ESR/median REJECT ×", "vs this batch"),
+                               ("ref_reject", "tanδ/spec mark ⓘ ×", "vs new part, information only")):
             v = tk.StringVar(value=f"{self.ev[key]:g}")
             self.v_ev[key] = v
-            ent = self._row(e, lab, lambda f, v=v: ttk.Entry(f, textvariable=v, width=7), lw=17)
+            ent = self._row(e, lab, lambda f, v=v: ttk.Entry(f, textvariable=v, width=7), lw=21)
             ent.bind("<Return>", lambda ev_: self.apply_eval()); ent.bind("<FocusOut>", lambda ev_: self.apply_eval())
-        ttk.Label(e, text="Catalog ESR / tanδ from esr_reference.json\n(1× = new part limit, 2× = end of life).\n"
-                          "tanδ/spec only marks a part (ⓘ), it never rejects it.",
-                  style="Dim.TLabel").pack(anchor="w", pady=(4, 0))
+            self.hint(e, f"{desc}. Default {core.DEFAULT_CONFIG['eval'][key]:g}")
+        ttk.Button(e, text="Reset to tested defaults", command=self.reset_eval).pack(fill="x", pady=2)
         ttk.Button(e, text="Repair data measured with v0.8 (PAR)…", command=self.repair_v08).pack(fill="x", pady=(6, 0))
 
+        self.build_setup_v12(d)
         a = ttk.Frame(d, style="Panel.TFrame"); a.pack(fill="x", pady=8)
         self.v_adv = tk.BooleanVar(value=self.cfg.get("advanced", False))
         ttk.Checkbutton(a, text="Advanced (Terminal, Commands, Log)", variable=self.v_adv,
@@ -404,8 +433,8 @@ class App(tk.Tk):
     def _circ_text(self):
         c = self.cfg.get("circuit", 1)
         if self.cfg.get("circuit_verified"):
-            return f"Bridge circuit: SER = CIRC {c} (verified on a capacitor)"
-        return f"Bridge circuit: CIRC {c} sent as SER — not verified yet\n(checked automatically on the first capacitor)"
+            return "Bridge display: series (SER) – verified on a capacitor"
+        return f"Bridge display: SER (CIRC {c}) – not verified yet,\nchecked automatically on the first capacitor"
 
     def _circ_info(self):
         if hasattr(self, "lbl_circ"):
@@ -425,7 +454,7 @@ class App(tk.Tk):
         ttk.Button(bar, text="Write", command=lambda: self.term_send(False)).pack(side="left")
         self.term_txt = text_widget(t); self.term_txt.pack(fill="both", expand=True, pady=6)
         cm = ttk.Frame(self.nb, padding=8)
-        ttk.Label(cm, text="Command templates ({value} = parameter). Saved to hm8118_config.json; reconnect to apply.").pack(anchor="w")
+        ttk.Label(cm, text="Command templates ({value} = parameter). Source: R&S HM8118 manual, chapter 10.").pack(anchor="w")
         self.cmd_txt = text_widget(cm); self.cmd_txt.pack(fill="both", expand=True, pady=6)
         self.cmd_txt.insert("1.0", json.dumps(dict(core.DEFAULT_COMMANDS, **self.cfg.get("commands", {})), indent=2))
         cb = ttk.Frame(cm); cb.pack(fill="x")
@@ -659,11 +688,11 @@ class App(tk.Tk):
         fc, fe = self._meter_freqs()
         lines = [f"Nominal {fmt_uF(nom)}  (±{self.ev['tol_pct']:g} %)"]
         if vr:
-            em = self.ref.esr_max(nom, vr, fe, self.cap_type())
-            lines.append(f"Catalog ESR max @{fmt_freq(fe)}: {fmt_ohm(em)}")
+            em, src = self.ref.esr_ref(nom, vr, fe, self.cap_type())
+            lines.append(f"ESR ref ({core.esr_ref_name(src)}) @{fmt_freq(fe)}: {fmt_ohm(em)}")
             lines.append(f"tanδ max {self.ref.tan_delta(nom, vr):.2f} (new part)")
         else:
-            lines.append("Set Rated V for catalog ESR limit")
+            lines.append("Set Rated V for the ESR reference")
         self.lbl_rrefinfo.configure(text="\n".join(lines))
 
     # --- single / continuous measurement
@@ -700,11 +729,11 @@ class App(tk.Tk):
         c = self.inst.verify_series(f, p)
         if c is None:
             self.cfg["circuit_verified"] = False; core.save_config(self.cfg)
-            self.ui(self.status, "⚠ Bridge display: SER not confirmed — press SER on the bridge (values in the app are OK)", C["warn"])
+            self.ui(self.status, "⚠ Look at the bridge display: if it does not show SER, press the SER key. Values in the app are correct", C["warn"])
         elif c != old:
             self.cfg["circuit"] = c; self.cfg["circuit_verified"] = True; core.save_config(self.cfg)
             self.ui(self.log, f"Bridge circuit: CIRC {old} gave parallel values, CIRC {c} = series (saved)")
-            self.ui(self.status, f"Bridge switched to SER (CIRC {c}) — repeat Open/Short calibration if it was done before",
+            self.ui(self.status, "Bridge display switched to series (SER) – check that it shows SER, then repeat Open/Short calibration",
                     C["warn"] if self.cfg.get("cal_date") else C["ok"])
         else:
             self.cfg["circuit_verified"] = True; core.save_config(self.cfg)
@@ -715,6 +744,8 @@ class App(tk.Tk):
             self.stop_cont(); return
         if not self.inst:
             self.run_job(lambda: None); return
+        if self.busy:
+            self.status(self.busy_text(), C["warn"]); return
         if not self.discharge_ok():
             return
         avg = max(1, int(self.v_avg.get() or 1))
@@ -734,13 +765,14 @@ class App(tk.Tk):
 
     def start_cont(self):
         if not self.inst:
-            self.status("Not connected — open ⚙ Setup", C["reject"]); return
+            self.status("Not connected – open ⚙ Setup or enable Simulator", C["reject"]); self.show_drawer(True); return
         if not self.discharge_ok():
             return
         self._cont = True
         self.btn_rmeas.configure(text="Pause  (F5)", style="Pause.TButton")
         self.btn_cont.configure(text="● Continuous ON", style="ToggleOn.TButton")
-        self.status("Continuous measurement", C["accent"])
+        self.status("Continuous measurement – F5 or Esc to pause", C["accent"])
+        self.btn_stop.configure(state="normal")
         self._cont_step()
 
     def stop_cont(self):
@@ -753,7 +785,8 @@ class App(tk.Tk):
             self._cont_after = None
         self.btn_rmeas.configure(text="▶  Measure  (F5)", style="Accent.TButton")
         self.btn_cont.configure(text="Continuous", style="Toggle.TButton")
-        self.status("Paused", C["dim"])
+        self.status("Continuous measurement paused – F5 measures once", C["dim"])
+        self.btn_stop.configure(state="disabled")
 
     def _cont_step(self):
         self._cont_after = None
@@ -860,11 +893,11 @@ class App(tk.Tk):
             col = core.sev_colors([abs(dev)], 5.0, tol)[0]
             sc, cc = f"{dev:+.1f} % vs {fmt_uF(nom)}" + ("   OUT" if abs(dev) > tol else ""), col
         if nom and vr and self.ref:
-            em = self.ref.esr_max(nom, vr, fe, self.cap_type())
+            em, src = self.ref.esr_ref(nom, vr, fe, self.cap_type())
             if em:
                 ratio = r["ESR"] / em
-                ce = core.sev_colors([ratio], self.ev.get("esr_cat_warn", 1.0), self.ev.get("esr_cat_reject", 2.0))[0]
-                se = f"{ratio:.2f}× catalog max ({fmt_ohm(em)})"
+                ce = core.sev_colors([ratio], self.ev.get("esr_cat_warn", 1.5), self.ev.get("esr_cat_reject", 2.5))[0]
+                se = f"{ratio:.2f}× {core.esr_ref_name(src)} ({fmt_ohm(em)})"
             if core.tand_freq_ok(r["f"]):
                 td = self.ref.tan_delta(nom, vr)
                 ratio = r["D"] / td
@@ -928,6 +961,7 @@ class App(tk.Tk):
         bb = ttk.Frame(left, style="Panel.TFrame"); bb.pack(fill="x", pady=2)
         ttk.Button(bb, text="New batch", command=self.new_batch).pack(side="left", expand=True, fill="x", padx=1)
         ttk.Button(bb, text="Rename", command=self.rename_batch).pack(side="left", expand=True, fill="x", padx=1)
+        self.build_profiles(left)
         self._stepper(left, "Nominal [µF]", self.v_nom, self.step_nominal)
         self._stepper(left, "Rated V", self.v_vr, self.step_vr)
         self._row(left, "Type", lambda f: ttk.Combobox(f, textvariable=self.v_ctype, values=list(CAP_TYPES), state="readonly", width=14), lw=12)
@@ -952,29 +986,28 @@ class App(tk.Tk):
         self.lbl_det = ttk.Label(left, text="", style="Panel.TLabel", font=FONT_B); self.lbl_det.pack(anchor="w")
         self.lbl_detz = ttk.Label(left, text="", style="Dim.TLabel"); self.lbl_detz.pack(anchor="w")
 
-        ttk.Label(left, text="Display", style="H.TLabel").pack(anchor="w", pady=(8, 0))
+        self.btn_addref = ttk.Button(left, text="Add batch median to ESR reference", command=self.add_median_ref)
+        self.btn_addref.pack(fill="x", pady=(6, 2))
         self.v_band = tk.BooleanVar(value=self.ev.get("show_band", True))
         ttk.Checkbutton(left, text="Show tolerance band", variable=self.v_band, command=self.apply_eval).pack(anchor="w")
-        ttk.Label(left, text="Last part", style="H.TLabel").pack(anchor="w", pady=(8, 0))
-        self.lbl_last_status = ttk.Label(left, text="—", style="Big.TLabel"); self.lbl_last_status.pack(anchor="w")
-        self.lbl_last = ttk.Label(left, text="", style="Mid.TLabel", justify="left"); self.lbl_last.pack(anchor="w")
         self.lbl_last_why = ttk.Label(left, text="", style="Panel.TLabel", justify="left", wraplength=310,
                                       font=("Segoe UI", 10)); self.lbl_last_why.pack(anchor="w", pady=(2, 0))
         self.lbl_sum = ttk.Label(left, text="", style="Dim.TLabel", justify="left"); self.lbl_sum.pack(anchor="w", pady=6)
 
         right = ttk.Frame(t); right.pack(side="left", fill="both", expand=True)
-        pw = ttk.PanedWindow(right, orient="vertical"); pw.pack(fill="both", expand=True)
+        self.build_batch_bar(right)
+        pw = self.pw = ttk.PanedWindow(right, orient="vertical"); pw.pack(fill="both", expand=True)
         pf = ttk.Frame(pw); pw.add(pf, weight=3)
         self.fig_b = Figure(figsize=(9, 6), dpi=96)
         self.can_b = FigureCanvasTkAgg(self.fig_b, master=pf)
         self.can_b.get_tk_widget().pack(fill="both", expand=True)
         tf = ttk.Frame(pw); pw.add(tf, weight=2)
-        cols = ("id", "status", "C", "dev", "D", "ref", "ESR", "cat", "med", "Z", "score", "reasons", "note")
-        heads = ("ID", "Status", "C [µF]", "ΔC %", "D", "tanδ/spec", "ESR [Ω]", "ESR/cat", "ESR/med", "|Z| [Ω]", "Score", "Reasons", "Note")
+        cols = ("id", "status", "C", "dev", "D", "ref", "ESR", "cat", "med", "Z", "score", "bin", "reasons", "note")
+        heads = ("ID", "Status", "C [µF]", "ΔC %", "D", "tanδ/spec", "ESR [Ω]", "ESR/ref", "ESR/med", "|Z| [Ω]", "Score", "Bin", "Reasons", "Note")
         self._bcols, self._bheads = cols, heads
         self.tree = ttk.Treeview(tf, columns=cols, show="headings", selectmode="extended", style="Batch.Treeview")
         for c_, h in zip(cols, heads):
-            self.tree.heading(c_, text=h)
+            self.tree.heading(c_, text=h, command=lambda c_=c_: self.sort_by(c_))
             self.tree.column(c_, width=60, minwidth=30, stretch=c_ in ("reasons", "note"),
                              anchor="w" if c_ in ("reasons", "note") else "e")
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview); self.tree.configure(yscrollcommand=sb.set)
@@ -1066,7 +1099,7 @@ class App(tk.Tk):
             pass
         self.batches.append(nb); self.batch = nb; self.batch_to_ui(); self.autosave_soon()
         self.lbl_last_status.configure(text="—", foreground=C["fg"]); self.lbl_last.configure(text="")
-        self.lbl_last_why.configure(text="")
+        self.lbl_last_why.configure(text=""); self.lbl_last_bin.configure(text="")
         self.status(f"{nb['name']} started", C["ok"])
 
     def rename_batch(self):
@@ -1074,7 +1107,7 @@ class App(tk.Tk):
         if new and new not in [b["name"] for b in self.batches]:
             self.batch["name"] = new; self.batch_to_ui()
         elif new != self.batch["name"]:
-            self.status("Name already used by another batch", C["warn"]); self.v_bname.set(self.batch["name"])
+            self.status("This batch name is already used – enter another one", C["warn"]); self.v_bname.set(self.batch["name"])
 
     def select_batch(self, name):
         idx = None
@@ -1094,13 +1127,13 @@ class App(tk.Tk):
             self.inst.new_dut(b["nominal"])
         pc, i1 = self.inst.stable_measure(b["f_c"], avg)
         if not (pc["theta"] < 0 and math.isfinite(pc.get("Cs", float("nan")))):
-            raise core.InstrumentError(f"not capacitive @ {fmt_freq(b['f_c'])} (θ = {pc['theta']:.1f}°)")
+            raise core.InstrumentError(f"Not a capacitor at {fmt_freq(b['f_c'])} (θ = {pc['theta']:.1f}°) – check the part and the clips")
         pe, i2 = (pc, None) if b["f_esr"] == b["f_c"] else self.inst.stable_measure(b["f_esr"], avg)
         contact = "; ".join(f"{x} @ {fmt_freq(f)}" for x, f in ((i1, b["f_c"]), (i2, b["f_esr"])) if x)
         self._check_circuit(b["f_c"], pc)
         return {"readout": self.cfg.get("meas_mode", "Z-THETA"), "C": pc["Cs"], "D": pc["D"], "ESR_fc": pc["ESR"], "Z_fc": pc["Z"], "ESR": pe["ESR"],
                 "Z_esr": pe["Z"], "theta_esr": pe["theta"], "f_c": b["f_c"], "f_esr": b["f_esr"], "contact": contact,
-                "t": datetime.datetime.now().strftime("%H:%M:%S")}
+                "t": datetime.datetime.now().strftime("%H:%M:%S"), "date": datetime.date.today().isoformat()}
 
     def measure_next(self, item_id=None):
         """item_id given: re-measure that part; the result replaces it in place with ID 'n*'."""
@@ -1110,6 +1143,8 @@ class App(tk.Tk):
             return
         if not self.read_batch_params(need_nominal=True):
             return
+        if self.busy:
+            self.status(self.busy_text(), C["warn"]); return
         if self.inst and not self.discharge_ok():
             return
         b = self.batch
@@ -1151,13 +1186,17 @@ class App(tk.Tk):
         st = r.get("status", "?")
         self.lbl_last_status.configure(text=f"#{r['id']}  {st}", foreground=C[st.lower()] if st in ("OK", "WARN", "REJECT") else C["fg"])
         dv = f"  ({r['dev']:+.1f} %)" if math.isfinite(r.get("dev", float("nan"))) else ""
-        self.lbl_last.configure(text=f"C   {fmt_uF(r['C'])}{dv}\nESR {fmt_ohm(r['ESR'])}\nD   {core.fmt_D(r['D'])}")
+        self.lbl_last.configure(text=f"C {fmt_uF(r['C'], 4)}{dv}   ESR {fmt_ohm(r['ESR'], digits=4)}")
+        bn = ana.bin_of(r, self.cfg["bins"])
+        k = int(bn[3:]) - 1 if bn[3:].isdigit() else 0
+        self.lbl_last_bin.configure(text=bn if bn != "—" else "", foreground=BIN_COLORS[min(k, len(BIN_COLORS) - 1)])
+        self.beep(st)
         self.lbl_last_why.configure(text="\n".join(["• " + x for x in r.get("reasons", "").split("; ") if x]
                                                   + ["ⓘ " + x for x in r.get("info", "").split("; ") if x]),
                                     foreground=C[st.lower()] if st in ("OK", "WARN", "REJECT") else C["fg"])
         self.status(f"#{r['id']} " + ("re-measured (replaces the old value)" if replace else "measured")
                     + f" → {b['name']}"
-                    + ("  ·  ⚠ unstable reading — check contact" if r.get("contact") else ""),
+                    + ("  ·  ⚠ unstable reading – check the clips and re-measure" if r.get("contact") else ""),
                     C["warn"] if r.get("contact") else C["ok"])
         self.autosave_soon()
 
@@ -1206,7 +1245,7 @@ class App(tk.Tk):
             if (not self._confirm_desc() or not self.read_batch_params(need_nominal=True)
                     or (self.inst and not self.discharge_ok())):
                 self.v_autonext.set(False); self._auto_on = False; return
-            if not self.run_job(self._auto_job, done=self._auto_end):
+            if not self.run_job(self._auto_job, done=self._auto_end, name="Auto-measure", long="bar"):
                 self.v_autonext.set(False)
         else:
             self.stop_flag.set()
@@ -1214,6 +1253,8 @@ class App(tk.Tk):
     def _auto_end(self):
         self._auto_on = False
         if self.inst:
+            if isinstance(self.inst, core.SimHM8118):
+                self.inst.sim_state = "part"  # simulator: a part is in the clips again
             self.run_job(self.inst.park, self.batch["f_c"], wait=True)
         self.v_autonext.set(False)
         self.lbl_det.configure(text="● Auto-measure off", foreground=C["dim"]); self.lbl_detz.configure(text="")
@@ -1247,7 +1288,7 @@ class App(tk.Tk):
                         try:
                             r = self._measure_part(b, new_dut=False)
                         except core.InstrumentError as e:
-                            self.ui(self.status, f"Auto-measure: {e}", C["warn"]); stable = 0; continue
+                            self.ui(self.status, core.user_error(e), C["warn"]); self.ui(self.log, f"auto-measure: {e}  raw: {self.inst.last_raw!r}"); stable = 0; continue
                         self.ui(self._auto_store, b, r)
                         phase, stable, last = "remove", 0, None
                         if sim:
@@ -1265,7 +1306,7 @@ class App(tk.Tk):
             time.sleep(0.25)
 
     def _auto_desc_stop(self):
-        self.status("Auto-measure paused: nominal / rated V changed — confirm, then switch auto-measure on again", C["warn"])
+        self.status("Auto-measure stopped: Nominal / Rated V changed – switch it on again and confirm the change", C["warn"])
 
     def _auto_store(self, b, r):
         if b is not self.batch:  # batch was switched while measuring: store into the batch now shown
@@ -1282,12 +1323,12 @@ class App(tk.Tk):
             "remove": ("● Done — remove the part", C["ok"]),
         }[phase]
         if phase == "insert" and st == "short":
-            msg, col = "● SHORT — clips touching?", C["warn"]
+            msg, col = "● SHORT – separate the clips", C["warn"]
         elif phase == "insert" and st == "other":
-            msg, col = "● Detected, but C far from nominal", C["warn"]
+            msg, col = "● C far from Nominal – check part / Nominal", C["warn"]
         self.lbl_det.configure(text=msg, foreground=col)
         cs = p.get("Cs", float("nan"))
-        self.lbl_detz.configure(text=f"{txt}:  |Z| {fmt_ohm(p.get('Z'))}"
+        self.lbl_detz.configure(text=(f"{txt}:  |Z| {fmt_ohm(p.get('Z'))}" if math.isfinite(p.get("Z", float("nan"))) else f"{txt}: no reading (|Z| over range)")
                                 + (f"   C {fmt_uF(cs, 4)}" if st in ("part", "other") and math.isfinite(cs) else "")
                                 + f"  @ {fmt_freq(p['f'])}")
 
@@ -1301,14 +1342,14 @@ class App(tk.Tk):
             sel = set()
         self.tree.delete(*self.tree.get_children())
         self._iid_of = {}
-        its = b["items"]  # always in measurement order
+        its = self.table_items(b["items"])  # default: measurement order; sorting / filter only in the table
         r2 = lambda v: f"{v:.2f}" if v else "—"
         rows = []
         for i in its:
             vals = (i["id"], i["status"], fmt_uF(i["C"], unit=False), f"{i['dev']:+.1f}" if math.isfinite(i["dev"]) else "—",
                     core.fmt_D(i["D"]), r2(i.get("ref_ratio")) + (" ⓘ" if i.get("info") else ""),
                     fmt_ohm(i["ESR"], unit=False), r2(i.get("esr_cat")), r2(i.get("esr_med")),
-                    fmt_ohm(i.get("Z_esr"), unit=False), f"{i['score']:.2f}", core.reasons_text(i), i.get("note", ""))
+                    fmt_ohm(i.get("Z_esr"), unit=False), f"{i['score']:.2f}", ana.bin_of(i, self.cfg["bins"]), core.reasons_text(i), i.get("note", ""))
             self._iid_of[str(i["id"])] = self.tree.insert("", "end", tags=(i["status"],), values=vals)
             rows.append(vals)
         self._fit_columns(rows)
@@ -1322,27 +1363,31 @@ class App(tk.Tk):
         tgt = self._iid_of.get(str(focus)) if focus is not None else (ch[-1] if ch else None)
         if tgt:
             self.tree.see(tgt)
-        core.draw_batch(self.fig_b, b["items"], s, self.ev)
+        (ana.draw_histogram if self.v_hist.get() else core.draw_batch)(self.fig_b, b["items"], s, self.ev)
         self._tip, self._tip_key = None, None
         self._b_mark(draw=False)
         self.can_b.draw_idle()
         ref = []
-        if s["esr_max"]:
-            ref.append(f"Catalog ESR max @{fmt_freq(b['f_esr'])}: {fmt_ohm(s['esr_max'])}")
+        if s["esr_ref"]:
+            ref.append(f"ESR ref ({core.esr_ref_name(s['esr_ref_src'])}) @{fmt_freq(b['f_esr'])}: {fmt_ohm(s['esr_ref'])}")
         if s["tan_delta_spec"]:
             ref.append(f"tanδ ≤ {s['tan_delta_spec']:.2f} (new part)")
         if not b.get("nominal"):
-            ref = ["Enter Nominal [µF] (needed for ΔC and catalog limits)"]
+            ref = ["Enter Nominal [µF] (needed for ΔC and ESR ref)"]
         elif s["tan_delta_spec"] is None and b.get("v_rated") and not core.tand_freq_ok(b["f_c"]):
             ref.append("tanδ spec only for C @100 Hz")
         if self._desc_pending:
             ref.insert(0, f"⚠ UI differs from '{b['name']}' ({fmt_uF(b['nominal'])}"
                           + (f" / {b['v_rated']:g} V" if b.get("v_rated") else "") + ") — asked at next MEASURE")
-        self.lbl_bref.configure(text="\n".join(ref) if ref else "Set Rated V for catalog ESR / tanδ limits",
+        self.lbl_bref.configure(text="\n".join(ref) if ref else "Set Rated V for ESR ref and tanδ spec",
                                 foreground=C["warn"] if self._desc_pending else C["dim"])
-        self.lbl_sum.configure(text=(f"{b['name']}:  n={s['n']}   OK {s['ok']}  WARN {s['warn']}  REJECT {s['reject']}\n"
-                                     f"mean C {fmt_uF(s['c_mean'])}  σ {fmt_uF(s['c_std'], 3)}\n"
-                                     f"median ESR {fmt_ohm(s['median_esr'])}") if s["n"] else "")
+        st = ana.batch_stats(b["items"], self.ev)
+        sig = fmt_ohm(st["ESR"]["std"]) if st["ESR"]["std"] else "—"
+        self.lbl_sum.configure(text=(f"n = {s['n']}:  OK {s['ok']}   WARN {s['warn']}   REJECT {s['reject']}\n"
+                                     f"C  median {fmt_uF(st['C']['median'], 4)}, σ {fmt_uF(st['C']['std'], 3) if st['C']['std'] else '—'}\n"
+                                     f"    {fmt_uF(st['C']['min'], 4)} … {fmt_uF(st['C']['max'], 4)}\n"
+                                     f"ESR  median {fmt_ohm(st['ESR']['median'], digits=4)}, σ {sig}\n"
+                                     f"    {fmt_ohm(st['ESR']['min'], digits=4)} … {fmt_ohm(st['ESR']['max'], digits=4)}") if s["n"] else "")
 
     def _fit_columns(self, rows):
         """Columns as wide as their numbers/header; Reasons and Note take the rest."""
@@ -1380,7 +1425,7 @@ class App(tk.Tk):
         elif kind == "esr":
             lines = [st, f"ESR  {fmt_ohm(it['ESR'])} @ {fmt_freq(it.get('f_esr', 0))}"]
             if it.get("esr_med"):
-                lines.append(f"{it['esr_med']:.2f}× median" + (f",  {it['esr_cat']:.2f}× catalog" if it.get("esr_cat") else ""))
+                lines.append(f"{it['esr_med']:.2f}× median" + (f",  {it['esr_cat']:.2f}× ESR ref" if it.get("esr_cat") else ""))
         else:
             lines = [st, f"D = tanδ  {core.fmt_D(it['D'])} @ {fmt_freq(it.get('f_c', 100))}"]
             if it.get("ref_ratio"):
@@ -1472,7 +1517,7 @@ class App(tk.Tk):
         self._row(left, "Trace name", lambda f: ttk.Entry(f, textvariable=self.v_sname, width=14), lw=11)
         sb = ttk.Frame(left, style="Panel.TFrame"); sb.pack(fill="x", pady=6)
         ttk.Button(sb, text="▶ Start", style="Accent.TButton", command=self.start_sweep).pack(side="left", expand=True, fill="x", padx=1)
-        ttk.Button(sb, text="■ Stop", command=self.stop_flag.set).pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(sb, text="■ Stop", command=self.stop_all).pack(side="left", expand=True, fill="x", padx=1)
         cb = ttk.Frame(left, style="Panel.TFrame"); cb.pack(fill="x")
         ttk.Button(cb, text="Remove last", command=self.remove_trace).pack(side="left", expand=True, fill="x", padx=1)
         ttk.Button(cb, text="Clear all", command=self.clear_traces).pack(side="left", expand=True, fill="x", padx=1)
@@ -1551,7 +1596,11 @@ class App(tk.Tk):
         try:
             pts = self._sweep_points()
         except (ValueError, IndexError) as e:
-            self.status(f"Sweep parameters: {e}", C["reject"]); return
+            self.log(repr(e)); self.status("Sweep: enter numbers separated by spaces, e.g. 0.5 1 1.5", C["reject"]); return
+        if not pts:
+            self.status("Sweep: no points in this range – change Start / Stop or the list", C["reject"]); return
+        if self.busy:
+            self.status(self.busy_text(), C["warn"]); return
         if self._cont:
             self.stop_cont()
         k = self.v_skind.get()
@@ -1592,9 +1641,10 @@ class App(tk.Tk):
                             p = self.inst.measure_z(ffix, avg); x = round(time.time() - t0, 2)
                     except core.InstrumentError as e:  # NoDut, timeout, invalid reply
                         fails += 1
-                        self.ui(self.log, f"sweep point {x}: {e}  raw: {self.inst.last_raw!r}")
+                        self.ui(self.log, f"sweep point {n + 1}/{len(pts)}, x = {x}: {e}  raw: {self.inst.last_raw!r}")
                         if fails >= 3:
-                            err = f"Sweep stopped at {x:g}: {e}"
+                            at = {"freq": fmt_freq(x), "time": f"{x:g} s"}.get(k, f"{x:g} V")
+                            err = f"Sweep stopped at point {n + 1}/{len(pts)} ({at}): 3 failed readings – check clips and cable"
                             break
                         continue
                     fails = 0
@@ -1612,11 +1662,11 @@ class App(tk.Tk):
                 except Exception as e:  # noqa
                     self.ui(self.log, f"park: {e}")
                 self.ui(self._sweep_done, tr, err)
-        self.run_job(job)
+        self.run_job(job, name="Sweep", long="steps")
 
     def _sweep_progress(self, n, tot):
         self.prog.configure(maximum=tot, value=n)
-        self.status(f"Sweep {n}/{tot}", C["accent"])
+        self.status(f"Sweep: point {n} of {tot} – Esc to stop", C["accent"])
         self.schedule_redraw("sweep", self.redraw_sweep)
 
     def _sweep_done(self, tr, err=None):
@@ -1624,9 +1674,9 @@ class App(tk.Tk):
             self.traces.remove(tr)
         self.prog.configure(value=0)
         if err:
-            self.status(err + "  (details: Setup → Advanced → Log)", C["warn"])
+            self.status(err, C["warn"])
         elif tr["points"]:
-            self.status("Sweep finished" + (" (stopped)" if self.stop_flag.is_set() else ""), C["ok"])
+            self.status("Sweep stopped – the measured points are kept" if self.stop_flag.is_set() else "Sweep finished", C["ok"])
         self.redraw_sweep()
         self.autosave_soon()
 
@@ -1665,7 +1715,7 @@ class App(tk.Tk):
         k = self.v_skind.get()
         tk_ = [t for t in self.traces if t["kind"] == k and t["points"]]
         if not tk_:
-            self.status("No trace of this sweep type yet", C["warn"]); return
+            self.status("No trace of this sweep type yet – run a sweep first", C["warn"]); return
         t = tk_[-1]
         self.sweep_ref[k] = json.loads(json.dumps({x: v for x, v in t.items() if x not in ("markers", "epoch")}, default=str))
         self.status(f"Reference for {core.SWEEP_X[k]}: {t['name']}", C["ok"])
@@ -1744,7 +1794,7 @@ class App(tk.Tk):
         def job():
             p = self.inst.probe(f)
             self.ui(self._cal_seen, p)
-        self.run_job(job, done=lambda: self.after(600, self._cal_poll))
+        self.run_job(job, done=lambda: self.after(600, self._cal_poll), name="Checking the clips")
 
     def _cal_seen(self, p):
         st = self._cal
@@ -1763,10 +1813,10 @@ class App(tk.Tk):
     def _cal_run(self, kind):
         st = self._cal
         if not st or not self.inst:
-            self.status("Not connected", C["reject"]); return
+            self.status("Not connected – open ⚙ Setup or enable Simulator", C["reject"]); return
         st["running"] = True; st["step"] = kind; self._cal_labels()
         st["l_live"].configure(text=f"{kind.upper()} calibration running (≈{self.cfg.get('cal_wait_s', 10):g} s) — do not touch the clips")
-        self.status(f"{kind.upper()} calibration running (C-R, SER = CIRC {self.cfg.get('circuit', 1)})…", C["accent"])
+        self.status(f"{kind.upper()} calibration running – do not touch the clips", C["accent"])
 
         def fin():
             if not self._cal:
@@ -1774,7 +1824,7 @@ class App(tk.Tk):
             st["running"] = False; st["cnt"] = 0
             st["step"] = "short" if kind == "open" else "done"
             self._cal_labels()
-            self.status(f"{kind.upper()} calibration done", C["ok"])
+            self.status("OPEN calibration done – now clip both clips together" if kind == "open" else "Calibration finished – insert a capacitor", C["ok"])
             if st["step"] == "done":
                 self.cfg["cal_date"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
                 self.cfg["cal_circuit"] = self.cfg.get("circuit", 1); core.save_config(self.cfg)
@@ -1784,7 +1834,7 @@ class App(tk.Tk):
         def job():
             self.inst.calibrate(kind)
             self.inst.park(fc)
-        if not self.run_job(job, done=fin, wait=True):
+        if not self.run_job(job, done=fin, wait=True, name="Calibration", long="bar") and not self.busy:
             st["running"] = False
 
     def _center(self, win, w, h):
@@ -1829,8 +1879,7 @@ class App(tk.Tk):
             self.conn_dot.configure(fg=C["ok"])
             self.conn_lbl.configure(text=f"{inst.idn}" + (f"  ({inst.port} @ {inst.baud})" if hasattr(inst, "port") else ""))
             cal = self.cfg.get("cal_date")
-            self.status("Connected · SER (CIRC " + str(self.cfg.get("circuit", 1)) + ")"
-                        + (f" · last open/short cal {cal}" if cal else " · open/short cal not done yet"), C["ok"])
+            self.status("Connected" + (f" · last Open/Short calibration {cal}" if cal else " · Open/Short calibration not done yet – recommended"), C["ok"])
             if hasattr(inst, "port"):
                 self.v_port.set(inst.port); self.v_baud.set(str(inst.baud))
             self._save_conn()
@@ -1852,14 +1901,14 @@ class App(tk.Tk):
                 inst = core.SimHM8118(self.cfg)
             else:
                 if not dev:
-                    raise core.InstrumentError("select a port or use Auto-detect")
+                    raise core.InstrumentError("No port selected – select one or press Auto-detect")
                 self.ui(self.status, f"Connecting {dev}…", C["accent"])
                 inst = core.SerialHM8118(self.cfg, dev, int(self.v_baud.get()))
             inst.apply_setup()  # sends CIRC (SER), level, rate, bias off
             inst.park(fc)
             self.ui(self._connected, inst)
         fc = self._fc()
-        self.run_job(job, need_inst=False)
+        self.run_job(job, need_inst=False, name="Connecting", long="bar")
 
     def auto_connect(self, force_scan=False):
         if self.v_sim.get() and not force_scan:
@@ -1870,15 +1919,15 @@ class App(tk.Tk):
 
         def job():
             self.ui(self.status, "Searching for HM8118…", C["accent"])
-            inst = core.autodetect(self.cfg, log=self.inst_log, preferred=pref)
+            inst = core.autodetect(self.cfg, log=self.inst_log, preferred=pref, stop=self.stop_flag)
             if inst:
                 inst.apply_setup()
                 inst.park(fc)
                 self.ui(self._connected, inst)
             else:
-                self.ui(self.status, "HM8118 not found — check cable/port in ⚙ Setup (or enable Simulator)", C["warn"])
+                self.ui(self.status, "HM8118 not found – check cable and power, or enable Simulator in ⚙ Setup", C["warn"])
                 self.ui(self.show_drawer, True)
-        self.run_job(job, need_inst=False)
+        self.run_job(job, need_inst=False, name="Connecting", long="bar")
 
     def disconnect(self):
         if self._cont:
@@ -1891,9 +1940,8 @@ class App(tk.Tk):
     def apply_meas(self, send=True):
         try:
             self.cfg["level_v"] = min(1.5, max(0.05, float(self.v_level.get().replace(",", "."))))
-            self.cfg["settle_s"] = max(0.0, float(self.v_settle.get().replace(",", ".")))
         except ValueError:
-            self.status("Invalid level/settle", C["reject"]); return
+            self.status("AC level: enter a number from 0.05 to 1.5", C["reject"]); return
         self.cfg["rate"] = ["Fast", "Medium", "Slow"].index(self.v_rate.get())
         self.cfg["meas_mode"] = "Z-THETA" if self.v_mmode.get().startswith("Z") else "C-R"
         self.cfg["sync_read"] = bool(self.v_sync.get())
@@ -1901,14 +1949,17 @@ class App(tk.Tk):
         if send and self.inst:
             self.inst.cfg.update(self.cfg)
             fc = self._fc()
-            self.run_job(lambda: (self.inst.apply_setup(), self.inst.park(fc)), done=lambda: self.status("Settings applied", C["ok"]))
+            self.run_job(lambda: (self.inst.apply_setup(), self.inst.park(fc)), done=lambda: self.status("Settings sent to the bridge", C["ok"]), name="Applying settings")
 
     def apply_eval(self):
         try:
             for k, v in self.v_ev.items():
-                self.ev[k] = float(v.get().replace(",", "."))
+                x = float(v.get().replace(",", "."))
+                if not (math.isfinite(x) and x > 0):
+                    raise ValueError
+                self.ev[k] = x
         except ValueError:
-            self.status("Invalid evaluation value", C["reject"]); return
+            self.status("Capacitor evaluation: enter numbers only, e.g. 20 or 1.5", C["reject"]); return
         self.ev["show_band"] = self.v_band.get()
         self.ev["cap_type"] = self.cap_type()
         core.save_config(self.cfg); self.refresh_batch(); self._rlc_ref_info()
@@ -1927,8 +1978,8 @@ class App(tk.Tk):
     def save_cmds(self):
         try:
             d = json.loads(self.cmd_txt.get("1.0", "end"))
-        except ValueError as e:
-            messagebox.showerror("Commands", f"Invalid JSON: {e}"); return
+        except json.JSONDecodeError as e:
+            messagebox.showerror("Commands", f"The list is not valid JSON – correct line {e.lineno} or press Reset defaults."); return
         self.cfg["commands"] = d; core.save_config(self.cfg)
         if self.inst:
             self.inst.cmds = dict(core.DEFAULT_COMMANDS, **d); self.inst.state.clear()
@@ -1939,7 +1990,7 @@ class App(tk.Tk):
 
     # ================================================================ session / report
     def session(self):
-        return {"version": 5, "app_version": core.APP_VERSION, "idn": self.inst.idn if self.inst else None, "eval": dict(self.ev),
+        return {"version": 5, "app_version": core.APP_VERSION, "idn": self.inst.idn if self.inst else None, "eval": dict(self.ev), "bins": self.cfg["bins"],
                 "cal_date": self.cfg.get("cal_date", ""),
                 "batches": self.batches, "traces": [{k: v for k, v in t.items() if k not in ("markers", "epoch")} for t in self.traces],
                 "sweep_ref": self.sweep_ref, "rlc": self.rlc_log,
@@ -1957,8 +2008,14 @@ class App(tk.Tk):
         p = filedialog.askopenfilename(filetypes=[("Session", "*.json")])
         if not p:
             return
-        with open(p, encoding="utf-8") as f:
-            s = json.load(f)
+        try:
+            with open(p, encoding="utf-8") as f:
+                s = json.load(f)
+            if not isinstance(s, dict) or "batches" not in s:
+                raise ValueError("no batches")
+        except (OSError, ValueError) as e:
+            self.log(f"load session: {e!r}")
+            self.status("This file is not an HM8118 session – choose a .json saved by this program", C["reject"]); return
         self.apply_session(s)
         self.status(f"Loaded {os.path.basename(p)}", C["ok"])
 
@@ -2046,6 +2103,11 @@ class App(tk.Tk):
 
     # --- safety: charged capacitors can damage the bridge input
     def discharge_ok(self):
+        if self._after_reform:
+            if not messagebox.askyesno("Reformed capacitor", reform.DISCHARGE_TEXT + "\n\nIs it discharged and checked with a voltmeter?"):
+                self.status("Not measured – discharge the reformed capacitor first", C["warn"]); return False
+            self._after_reform = False
+            self._discharge_warned = True
         if self._discharge_warned:
             return True
         self._discharge_warned = True
@@ -2068,6 +2130,11 @@ class App(tk.Tk):
         webbrowser.open("file://" + os.path.abspath(p))
 
     def on_close(self):
+        if self._reform and self._reform.running:
+            self._reform.close()
+            if self._reform.running:  # user cancelled or the supply does not answer
+                return
+        self.save_window()
         self.autosave()
         self._cont = False
         self.stop_flag.set(); self.v_autonext.set(False); self._auto_on = False

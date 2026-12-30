@@ -33,7 +33,7 @@ class Widget:
     config = configure
     def cget(self, k): return self.kw.get(k)
     # notebook
-    def add(self, w, **k): self._tabs.append(str(w))
+    def add(self, w=None, **k): self._tabs.append(str(w))
     def forget(self, w): self._tabs.remove(str(w))
     def tabs(self): return list(self._tabs)
     def index(self, what): return getattr(self, "_cur", 0)

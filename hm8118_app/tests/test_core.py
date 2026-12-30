@@ -82,7 +82,7 @@ def test_colors():
 
 def test_sim_modes_and_validation():
     for mode in ("C-R", "Z-THETA"):
-        sim = c.SimHM8118(dict(CFG, meas_mode=mode, circuit=0)); sim.apply_setup()  # 0 = SER in the simulator
+        sim = c.SimHM8118(dict(CFG, meas_mode=mode, circuit=0)); sim.apply_setup()  # 0 = SER
         p = sim.measure_z(120)
         assert abs(p["Cs"] / sim.dut["C"] - 1) < 0.02, (mode, p["Cs"], sim.dut["C"])
         assert p["state"] == "part"
@@ -91,7 +91,7 @@ def test_sim_modes_and_validation():
     try:
         sim.measure_z(10e3); raise AssertionError("open not detected")
     except c.NoDut as e:
-        assert e.kind == "open" and str(e).startswith("OPEN") and len(str(e)) < 50, str(e)
+        assert e.kind == "open" and str(e).startswith("OPEN") and len(str(e)) < 80 and "connect the capacitor" in str(e), str(e)
     assert sim.probe(1000)["state"] == "open"
     sim.sim_state = "short"
     try:
@@ -153,12 +153,12 @@ def test_esr_axis_follows_bars():
     its = [{"id": i + 1, "C": 4.7e-6, "D": 0.05, "ESR": 1.2 + 0.05 * i, "f_esr": 1e4, "f_c": 100} for i in range(10)]
     b = {"nominal": 4.7e-6, "v_rated": 25, "f_c": 100, "f_esr": 1e4}
     s = c.evaluate(its, b, ev, c.Reference())
-    s["esr_max"] = 10.0  # like v0.9
+    s["esr_ref"], s["esr_ref_src"] = 10.0, "new"  # far above the bars
     fig = Figure(); c.draw_batch(fig, its, s, ev)
     a2 = [a for a, k in fig.hm["axes"].items() if k == "esr"][0]
     assert a2.get_ylim()[1] < 3.0, a2.get_ylim()
     notes = [t.get_text() for t in a2.texts]
-    assert any(t.startswith("↑ catalog") for t in notes) and any("2× catalog" in t for t in notes), notes
+    assert any(t.startswith("↑ new-part limit") for t in notes) and any("2.5× new-part limit" in t for t in notes), notes
 
 
 def test_sweeps_and_report():
@@ -186,7 +186,7 @@ def test_sweeps_and_report():
                     {"t": "12:01", "mode": "C-D", "f": 1000, "a": "C = 1 µF", "b": "D = 0.01"}]}
     sess = json.loads(json.dumps(sess))
     h = c.build_report(sess, c.Reference())
-    assert h.startswith("<!DOCTYPE html>") and "data:image/png;base64" in h and "REJECT" in h and "catalog" in h
+    assert h.startswith("<!DOCTYPE html>") and "data:image/png;base64" in h and "REJECT" in h and "typical used" in h and "Print list" in h and "Statistics" in h
     assert "small_c_floor" not in h and "small parts" in h.lower() or "Small parts" in h
     out = os.path.join(os.path.dirname(__file__), "_report_test.html")
     open(out, "w", encoding="utf-8").write(h)

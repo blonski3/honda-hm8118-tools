@@ -1,24 +1,66 @@
-HM8118 capacitor tester  v0.10
+HM8118 capacitor tester  v0.12
 Author: project author
 =============================
-First start (creates .venv and installs pyserial + matplotlib):
+First start (creates .venv and installs the packages from requirements.txt):
     double-click  setup_venv.bat
 Run:
     double-click  run_app.bat        (creates .venv automatically if missing)
 VS Code uses .venv\Scripts\python.exe (see .vscode/settings.json).
 Files
   hm8118_app.py        GUI (dark): C / ESR meter (default), Capacitor batch, Sweeps
+  hm8118_ui.py         GUI part 2: Setup sections, batch tools, export, ESR reference, reforming window
+  hm8118_analysis.py   statistics, histogram, bins, batch comparison, Rs-C-ESL fit, CSV / XLSX export
+  reform_dp832.py      capacitor reforming with a Rigol DP832A + simulator
   hm8118_core.py       instrument I/O, simulator, evaluation, plots, HTML report
   esr_reference.json   tan delta per rated voltage (120 Hz) + ESR limit model (100 kHz table, small-C floor,
                        frequency factors) - editable
   hm8118_config.json   port, thresholds, command templates (written by the app)
   setup_venv.bat       creates .venv and installs requirements
   run_app.bat          starts the app from .venv
-  tests/               .venv\Scripts\python tests\test_core.py ; .venv\Scripts\python tests\test_gui_logic.py
-Keys: F5 = measure (meter tab: also Pause in continuous mode; batch tab: next part),
-      Space = next part (batch tab), L = log reading (meter tab), Delete = delete selected parts (batch table).
+  tests/               run each file with .venv\Scripts\python tests\<file>: test_core, test_reform, test_v012,
+                       test_gui_logic, test_gui_v012 (add --real to build the real windows)
+Keys: F5 = measure (meter: also Pause), Space = next part (batch), L = log reading (meter), Delete = delete selected
+      parts (batch table), Esc = Stop, Ctrl+S = save session, Ctrl+R = report, Ctrl+N = new batch, F1 = this list.
 Calibration: Setup -> "Open / Short calibration wizard..." (offered automatically at every program start).
 Remote command templates: Setup -> Advanced -> Commands tab.
+
+Safety
+  - Discharge every capacitor before it touches the bridge (HM8118 input: max 1 J, V < sqrt(2/C)).
+  - After reforming the capacitor is CHARGED. The DP832A does not discharge it. Discharge through 100 ohm - 1 kohm and
+    check with a voltmeter. The app blocks the next measurement until this is confirmed.
+  - Reforming: + of the capacitor to + of the channel, capacitor not connected to the bridge, eye protection.
+    CH1 / CH2 max 30 V, no series mode. If the app reports that the output may still be on, switch it off by hand.
+
+Unverified on hardware (tested only with the simulators)
+  - HM8118: range, averaging, trigger delay, constant voltage, settings memory, reading values back; DC bias sweep with CONV 1.
+  - DP832A: USB connection, OVP / OCP, current resolution. The commands are taken from the DP800 Programming Guide.
+  - Windows 11: the windows were built and operated with the real Tk on Linux, not on Windows. Sound not tested.
+  - Leakage guide value 0.01 x C x V uA and the reforming profile are practical values, not from a verified standard.
+  - n of the ESR reference points "earlier sessions" and "Batch 7" is assumed.
+
+Changes in v0.12
+  - ESR ref (typical used): new Setup window with the points, curve and delete; "Add batch median to ESR reference".
+  - Messages say what happened and what to do; raw replies and exceptions only in the Log. Own row for status, progress, Stop.
+  - Esc / Stop for sweep, auto-measure, continuous mode, reforming. A running calibration step cannot be interrupted.
+  - Batch: large result of the last part, bins (view only), histogram, statistics, sorting by header click,
+    "only WARN / REJECT" (table only), profiles, sound (default off), compare two batches by ID.
+  - Export: XLSX or CSV (semicolon, decimal point) of all batches and sweeps, with the settings.
+  - Report: statistics, histogram, bins, print list. Sweep: Rs-C-ESL fit (constant Rs, no dielectric loss in the model).
+  - Setup: collapsible sections, description and default of every field, reset per section, HM8118 instrument, DP832A.
+  - HM8118 commands checked in the R&S manual, chapter 10: CIRC 0 = series, 1 = parallel, 2 = auto. The default was 1
+    (corrected by the automatic check), now 0. MMOD 0 / 1 confirmed.
+  - FIX (from the manual): the internal DC bias needs constant voltage. The app now sends CONV 1 for the bias sweep.
+  - Not available by remote command in the manual pages checked: guard, VM / IM, load correction, key beep, contrast,
+    mains frequency, baud rate, temperature. Deviation display is kept off because it would replace the readings.
+  - Window size, position and plot / table split are remembered.
+Possible next: leakage measurement after reforming (DP832A + shunt resistor + multimeter).
+
+Changes in v0.11
+  The original v0.11 patch was not available. This is a NEW IMPLEMENTATION written from its description, not the original.
+  - ESR is compared with the typical ESR of USED parts (medians of the user's batches @10 kHz) instead of the new-part
+    limit; WARN 1.5x, REJECT 2.5x. Same C / V: weighted geometric mean; other C / V: trend + local correction. More than
+    2x outside the measured C or V range the new-part limit is used.
+  - Capacitor reforming with a Rigol DP832A: stepped voltage, current limit, hold, curve + CSV on the Desktop.
 Changes in v0.10
   - FIX: batches are really separate. With "Auto-measure" on, v0.9 kept the batch from the moment
     auto-measure was switched on: after "New batch" the next parts still went into the old batch (and the

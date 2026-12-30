@@ -2,3 +2,5 @@
 __pycache__/
 *.pyc
 hm8118_app/tests/_*
+hm8118_app/autosave/
+hm8118_app/reform_config.json

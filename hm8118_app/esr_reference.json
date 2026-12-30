@@ -45,5 +45,21 @@
   "small_c_note": "v0.10: below small_c_floor_uF the 100 kHz values above were a power-law extrapolation (no catalog points) and came out far too high (e.g. 4.7 uF / 25 V). Small parts share the smallest can sizes, so their ESR rises only slowly as C falls: ESR(C) = ESR(floor) * (floor / C) ^ small_c_slope.",
   "hf_freq_factor": {"1000": 2.0, "10000": 1.4, "100000": 1.0},
   "hf_freq_note": "v0.10: ESR above 1 kHz = 100 kHz value x factor (log-f interpolation between the points; assumption, not a catalog value). Below 1 kHz the limit rises on log(f) to the 120 Hz value from tan d. v0.9 interpolated directly between 120 Hz and 100 kHz, which gave 2-7x too high limits at 10 kHz.",
-  "observed_used_parts": "Medians of the author's used THT general-purpose parts, ESR @10 kHz (HM8118, Z-theta): 4.7uF/25V 1.34 ohm, 10uF/16V 1.55-1.57 ohm, 22uF/25V 1.82 ohm, 33uF/25V 0.84 ohm, 47uF/25V 0.96 ohm, 100uF/25V 0.505 ohm. With this model they lie at about 0.45-0.85x of the new-part limit."
+  "observed_used_parts": "Medians of the author's used THT general-purpose parts, ESR @10 kHz (HM8118, Z-theta): 4.7uF/25V 1.34 ohm, 10uF/16V 1.55-1.57 ohm, 22uF/25V 1.82 ohm, 33uF/25V 0.84 ohm, 47uF/25V 0.96 ohm, 100uF/25V 0.505 ohm. With this model they lie at about 0.45-0.85x of the new-part limit.",
+  "used_note": "Typical ESR of USED parts @10 kHz: medians of the user's own THT parts (HM8118, Z-theta). Observations, not manufacturer data; spread about +/-40 % because of different can sizes. n = 5 (earlier sessions) and n = 10 of Batch 7 are assumed.",
+  "used_kernel_decades": 0.3,
+  "used_points": [
+    {"C_uF": 4.7, "V": 25, "ESR": 1.34, "n": 5, "label": "earlier sessions 4.7/25"},
+    {"C_uF": 10, "V": 16, "ESR": 1.56, "n": 5, "label": "earlier sessions 10/16"},
+    {"C_uF": 22, "V": 25, "ESR": 1.82, "n": 5, "label": "earlier sessions 22/25"},
+    {"C_uF": 33, "V": 25, "ESR": 0.84, "n": 5, "label": "earlier sessions 33/25"},
+    {"C_uF": 47, "V": 25, "ESR": 0.96, "n": 5, "label": "earlier sessions 47/25"},
+    {"C_uF": 100, "V": 25, "ESR": 0.505, "n": 5, "label": "earlier sessions 100/25"},
+    {"C_uF": 22, "V": 16, "ESR": 1.4162, "n": 8, "label": "Batch 2"},
+    {"C_uF": 47, "V": 25, "ESR": 1.1845, "n": 36, "label": "Batch 3"},
+    {"C_uF": 220, "V": 16, "ESR": 0.33112, "n": 74, "label": "Batch 4"},
+    {"C_uF": 220, "V": 50, "ESR": 0.10831, "n": 10, "label": "Batch 5"},
+    {"C_uF": 470, "V": 16, "ESR": 0.22263, "n": 41, "label": "Batch 6"},
+    {"C_uF": 1000, "V": 35, "ESR": 0.05064, "n": 10, "label": "Batch 7"}
+  ]
 }

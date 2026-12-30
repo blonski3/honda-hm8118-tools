@@ -2,7 +2,7 @@
 GUI-independent (testable without Tk)."""
 import base64, cmath, datetime, html, io, json, math, os, random, re, statistics, threading, time
 
-APP_VERSION = "0.10"
+APP_VERSION = "0.12"
 APP_AUTHOR = "project author"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(APP_DIR, "hm8118_config.json")
@@ -28,9 +28,18 @@ DEFAULT_COMMANDS = {
     "bias_mode": "BIAS {value}",      # 0 off, 1 internal, 2 external
     "bias_volt": "VBIA {value}",
     "pmod": "PMOD {value}",           # measurement function
-    "circuit": "CIRC {value}",        # series/parallel code - verified automatically on the first part (see verify_series)
+    "circuit": "CIRC {value}",        # 0 series, 1 parallel, 2 auto (manual ch. 10); still checked on the first part
     "rate": "RATE {value}",           # 0 fast, 1 medium, 2 slow
-    "trig_mode": "MMOD {value}",      # 0 continuous, 1 manual/remote trigger (assumed - check manual)
+    "trig_mode": "MMOD {value}",      # 0 continuous, 1 manual (*TRG / STRT), 2 external
+    # v0.12, from the R&S HM8118 manual, chapter 10 "Command Reference"
+    "cst_v": "CONV {value}",          # constant voltage 0 / 1 - must be on for the internal DC bias (VBIA)
+    "range_hold": "RNGH {value}",     # 0 automatic range, 1 manual range
+    "range": "RNGE {value}",          # 1..6
+    "avg_mode": "AVGM {value}",       # 0 off, 1 average of NAVG readings, 2 MED (6 readings, middle 4 averaged)
+    "avg_n": "NAVG {value}",          # 2..99
+    "delay": "$STL {value}",          # trigger delay 0..40000 ms
+    "save": "*SAV {value}",           # settings memory 0..9 (0 = power-on)
+    "recall": "*RCL {value}",         # 9 = factory settings
     "start": "STRT",                  # start one measurement (manual trigger)
     "wait": "*WAI",                   # wait until measurement finished
     "read": "XALL?",
@@ -44,10 +53,10 @@ PMODES = {"AUTO": 0, "L-Q": 1, "L-R": 2, "C-D": 3, "C-R": 4, "R-Q": 5, "Z-THETA"
 
 DEFAULT_CONFIG = {
     "first_run": True, "port": "", "baud": 9600, "simulator": False, "auto_connect": True,
-    "eol": "\r", "timeout": 2.0, "settle_s": 0.35, "level_v": 1.0, "rate": 1, "circuit": 1, "circuit_verified": False,
+    "eol": "\r", "timeout": 2.0, "settle_s": 0.35, "level_v": 1.0, "rate": 1, "circuit": 0, "circuit_verified": False,
     "meas_mode": "Z-THETA", "sync_read": True, "cont_interval_s": 3.0, "bias_settle_s": 1.5,
     "cal_prompted": False, "cal_date": "", "cal_wait_s": 10.0,
-    "meter_mode": "dual", "f_c": 100.0, "f_esr": 10e3, "x_log": True, "defaults_rev": 10, "circuit_check": True,
+    "meter_mode": "dual", "f_c": 100.0, "f_esr": 10e3, "x_log": True, "defaults_rev": 11, "circuit_check": True,
     "contact_check": True, "contact_tol_c_pct": 1.0, "contact_tol_esr_pct": 5.0, "contact_tol_esr_abs": 0.002,
     "autosave": True,
     "sweep_top": "Cs [µF]", "sweep_bot": "ESR [Ω]",
@@ -55,7 +64,12 @@ DEFAULT_CONFIG = {
     "advanced": False, "commands": dict(DEFAULT_COMMANDS),
     "eval": {"tol_pct": 20.0, "show_band": True, "esr_med_warn": 1.5, "esr_med_reject": 2.5,
              "ref_warn": 1.0, "ref_reject": 2.0, "cap_type": "general",
-             "esr_cat_warn": 1.0, "esr_cat_reject": 2.0},
+             "esr_cat_warn": 1.5, "esr_cat_reject": 2.5},
+    # --- v0.12
+    "instrument": {"range": 0, "avg_mode": 0, "avg_n": 4, "delay": 0, "cst_v": 0},
+    "bins": [{"name": "BIN1", "dc": 5.0, "esr": 1.0}, {"name": "BIN2", "dc": 10.0, "esr": 1.5},
+             {"name": "BIN3", "dc": 20.0, "esr": 2.5}],
+    "profiles": {}, "sound": False, "window": {},
 }
 
 SI = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1.0, "k": 1e3, "K": 1e3, "M": 1e6}
@@ -84,6 +98,11 @@ def load_config():
     if cfg.get("defaults_rev", 0) < 10:  # v0.10: SER code must be (re)verified on a capacitor
         cfg.update(circuit_check=True, defaults_rev=10)
         cfg.setdefault("circuit_verified", False)
+    if cfg.get("defaults_rev", 0) < 11:  # v0.11/0.12: ESR vs typical used part; CIRC 0 = series (manual, chapter 10)
+        cfg["eval"].update(esr_cat_warn=1.5, esr_cat_reject=2.5)
+        if not cfg.get("circuit_verified"):
+            cfg["circuit"] = 0
+        cfg["defaults_rev"] = 11
     return cfg
 
 
@@ -285,8 +304,9 @@ class NoDut(InstrumentError):
     def __init__(self, kind, zmag, f, raw=""):
         self.kind, self.zmag, self.f, self.raw = kind, zmag, f, raw
         txt = {"open": "OPEN", "short": "SHORT"}.get(kind, "NO READING")
-        super().__init__(f"{txt}  |Z| = {fmt_ohm(zmag)} @ {fmt_freq(f)}" if not _bad(zmag)
-                         else f"{txt} @ {fmt_freq(f)}")
+        todo = {"open": "connect the capacitor", "short": "separate the clips"}.get(kind, "check the clips")
+        val = f" |Z| = {fmt_ohm(zmag)}" if not _bad(zmag) else (" (|Z| over range)" if kind == "open" else "")
+        super().__init__(f"{txt}{val} @ {fmt_freq(f)} – {todo}")
 
 
 def classify(z, cfg):
@@ -299,6 +319,55 @@ def classify(z, cfg):
     if zm < cfg.get("short_ohm", 1e-3):
         return "short"
     return None
+
+
+def user_error(e):
+    """Exception -> text for the user: what happened + what to do. The raw exception belongs in the Log."""
+    if isinstance(e, NoDut):
+        return str(e)
+    t = str(e)
+    if isinstance(e, InstrumentError) and "reply" not in t:
+        return t[:1].upper() + t[1:]
+    if isinstance(e, InstrumentError):
+        return "The bridge did not answer – check cable and power, then ⚙ Setup → Connect"
+    if type(e).__name__ in ("SerialException", "SerialTimeoutException", "PortNotOpenError"):
+        busy = "denied" in t.lower() or "PermissionError" in t
+        return ("The port is used by another program – close it, then press Connect" if busy else
+                "Connection to the bridge lost – check the USB cable, then ⚙ Setup → Connect")
+    if isinstance(e, PermissionError):
+        return "File is open in another program or write-protected – close it and try again"
+    return "Unexpected problem – try again; details are in Setup → Advanced → Log"
+
+
+# HM8118 settings that can be changed from Setup. (key, label, kind, choices or (min, max), default, description)
+# Source of all commands: R&S HM8118 manual, chapter 10 "Command Reference".
+INSTRUMENT_SETTINGS = (
+    ("range", "Range", "choice", {"Auto": 0, "1 (lowest |Z|)": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6 (highest |Z|)": 6}, 0,
+     "Auto recommended. A fixed range can overload when C and ESR frequencies differ much."),
+    ("avg_mode", "Averaging mode", "choice", {"Off": 0, "Average of N": 1, "MED (6 readings, middle 4)": 2}, 0,
+     "Average inside the bridge; slower, less noise."),
+    ("avg_n", "N for average", "int", (2, 99), 4, "Used only with 'Average of N'."),
+    ("delay", "Trigger delay [ms]", "int", (0, 40000), 0, "Wait between trigger and measurement."),
+    ("cst_v", "Constant voltage", "choice", {"Off": 0, "On": 1}, 0,
+     "Switched on automatically during a DC bias sweep (the bridge requires it)."),
+)
+# shown in Setup so that the user sees why these cannot be changed there
+INSTRUMENT_LOCKED = (
+    ("Display C-R, SER", "set again after every measurement, so the front panel always shows Cs and Rs"),
+    ("Readout Z-θ", "independent of series / parallel; all values are calculated in the app"),
+    ("Park frequency", "always the C frequency (default 100 Hz)"),
+    ("Sweep rate FAST", "fixed, to keep sweeps short"),
+    ("DC bias", "only during a DC bias sweep, otherwise off (polarity!)"),
+    ("Deviation display Δ% / ABS", "kept off: it would replace the readings that the app needs"),
+)
+INSTRUMENT_PANEL_ONLY = ("Guard", "VM / IM display", "Load correction", "Key beep", "Contrast", "Mains frequency", "Baud rate")
+
+
+def instrument_time(cfg):
+    """Rough time of one reading [s]: rate from the manual (about 14 / 8 / 1.5 per second), averaging, delay."""
+    i = cfg.get("instrument", {})
+    n = {1: int(i.get("avg_n", 4)), 2: 6}.get(int(i.get("avg_mode", 0)), 1)
+    return n * {0: 0.07, 1: 0.125, 2: 0.67}.get(cfg.get("rate", 1), 0.67) + float(i.get("delay", 0)) / 1000
 
 
 class BaseInstrument:
@@ -347,10 +416,54 @@ class BaseInstrument:
         return self._set("level", round(v, 3))
 
     def set_bias(self, v):
-        """Returns True when something was changed on the bridge."""
+        """Returns True when something was changed on the bridge. VBIA needs constant voltage (CONV 1)."""
+        if v > 0:
+            self._set("cst_v", 1, wait=False)
         a = self._set("bias_mode", 1 if v > 0 else 0, wait=False)
         b = self._set("bias_volt", round(v, 2)) if v > 0 else False
+        if not v > 0 and a:
+            self._set("cst_v", int(self.cfg.get("instrument", {}).get("cst_v", 0)), wait=False)
         return bool(a or b)
+
+    def apply_instrument(self, force=False):
+        """Send cfg['instrument']. Without force only values that differ from the bridge defaults."""
+        i = self.cfg.get("instrument", {})
+        dft = {k: d for k, _, _, _, d, _ in INSTRUMENT_SETTINGS}
+        with self.lock:
+            rng = int(i.get("range", 0))
+            if force or rng:
+                self._set("range_hold", 1 if rng else 0, wait=False)
+                if rng:
+                    self._set("range", rng, wait=False)
+            for k in ("avg_mode", "avg_n", "delay", "cst_v"):
+                v = int(i.get(k, dft[k]))
+                if k == "avg_n" and int(i.get("avg_mode", 0)) != 1:
+                    continue
+                if force or v != dft[k]:
+                    self._set(k, v, wait=False)
+
+    def read_instrument(self):
+        """Current values from the bridge (query form of the commands)."""
+        out = {}
+        for k in ("range_hold", "range", "avg_mode", "avg_n", "delay", "cst_v"):
+            r = self.query(self.cmds[k].split()[0] + "?")
+            m = re.search(r"-?\d+", r)
+            if not m:
+                raise InstrumentError(f"no/invalid reply to {k}: {r!r}")
+            out[k] = int(m.group())
+        if not out.pop("range_hold"):
+            out["range"] = 0
+        return out
+
+    def memory(self, action, slot):
+        """'save' / 'recall' of the settings memory 0..9. After a recall DC bias is switched off for safety."""
+        if not 0 <= int(slot) <= 9:
+            raise InstrumentError("memory slot must be 0 to 9")
+        with self.lock:
+            self.cmd(action, int(slot))
+            if action == "recall":
+                self.state.clear()
+                self.set_bias(0)
 
     def set_pmod(self, name):
         return self._set("pmod", PMODES[name])
@@ -462,6 +575,7 @@ class BaseInstrument:
         self._set("rate", self.cfg.get("rate", 1), wait=False)
         self.set_circuit(self.cfg.get("circuit", 1))  # SER at every connect / setup
         self.set_bias(0)
+        self.apply_instrument()
         self.set_trigger(not self.sync)
 
     def park(self, f=100.0):
@@ -545,6 +659,7 @@ class SerialHM8118(BaseInstrument):
 
     def query(self, s):
         with self.lock:
+            self.ser.timeout = max(self.cfg.get("timeout", 2.0), 2.0 * instrument_time(self.cfg) + 1.0)
             self.ser.reset_input_buffer()
             self.write(s)
             raw = self.ser.read_until(self.eol.encode()[-1:] if self.eol else b"\n")
@@ -574,7 +689,8 @@ class SimHM8118(BaseInstrument):
         self.vals = {"freq": 1000.0, "level": 1.0, "bias_volt": 0.0, "pmod": 4}
         self.sim_state = "part"
         self.noise = 0.001  # relative noise of a reading (tests raise it to simulate a poor contact)
-        self.circ_map = {0: "ser", 1: "par", 2: "auto"}  # SIMULATOR ASSUMPTION only - real codes are verified on a part
+        self.circ_map = {0: "ser", 1: "par", 2: "auto"}  # as in the manual
+        self.memory_slots = {}
         self.cal_log = []  # (kind, circuit code, pmod) of every calibration - tests
         self.new_dut(470e-6)
 
@@ -594,7 +710,11 @@ class SimHM8118(BaseInstrument):
         m = re.match(r"(\S+)\s+(\S+)", s)
         if m:
             key = {v.split()[0]: k for k, v in self.cmds.items() if v}.get(m.group(1))
-            if key:
+            if key == "save":
+                self.memory_slots[int(m.group(2))] = dict(self.vals)
+            elif key == "recall":
+                self.vals.update(self.memory_slots.get(int(m.group(2)), {}))
+            elif key:
                 try:
                     self.vals[key] = float(m.group(2))
                 except ValueError:
@@ -609,7 +729,7 @@ class SimHM8118(BaseInstrument):
         if self.sim_state == "short":
             return complex(2e-4, w * 20e-9)
         d = self.dut
-        vb = self.vals.get("bias_volt", 0) if self.vals.get("bias_mode", 0) else 0
+        vb = self.vals.get("bias_volt", 0) if self.vals.get("bias_mode", 0) and self.vals.get("cst_v", 0) else 0
         c = d["C"] * (1 - 0.01 * vb) * (1 + 0.005 * (self.vals["level"] - 1))
         z = complex(d["Rs"] + d["tand"] / (w * c), w * d["L"] - 1 / (w * c))
         return z * (1 + self.rng.gauss(0, self.noise))
@@ -619,6 +739,9 @@ class SimHM8118(BaseInstrument):
         time.sleep(0.003)
         if s.strip().upper().startswith("*IDN"):
             r = self.idn
+        elif s.strip().endswith("?") and s.strip() != self.cmds["read"]:
+            key = {v.split()[0]: k for k, v in self.cmds.items() if v}.get(s.strip()[:-1])
+            r = f"{self.vals.get(key, 0):g}" if key else ""
         else:
             z = self._z()
             f = self.vals["freq"]
@@ -646,7 +769,7 @@ def list_ports():
     return [(p.device, p.description or "") for p in lp.comports()]
 
 
-def autodetect(cfg, log=None, preferred=None):
+def autodetect(cfg, log=None, preferred=None, stop=None):
     """Try preferred port first, then all non-Bluetooth ports with common baud rates."""
     bauds = [cfg.get("baud", 9600)] + [b for b in (9600, 19200, 38400, 115200) if b != cfg.get("baud")]
     ports = list_ports()
@@ -655,6 +778,8 @@ def autodetect(cfg, log=None, preferred=None):
         if "bluetooth" in desc.lower():
             continue
         for b in bauds:
+            if stop is not None and stop.is_set():
+                return None
             try:
                 inst = SerialHM8118(dict(cfg, timeout=0.8), dev, b)
                 if re.search(r"HM8118|HAMEG|ROHDE", inst.idn, re.I):
@@ -678,6 +803,70 @@ class Reference:
         self.z100 = sorted(((float(k), v) for k, v in self.data.get("esr_100kHz_low_esr_ohm", {}).items()))
         ff = self.data.get("hf_freq_factor") or {"1000": 2.0, "10000": 1.4, "100000": 1.0}
         self.ff = sorted((float(k), float(v)) for k, v in ff.items())
+        self.path = path
+        self._trend = None
+
+    # --- v0.11: typical ESR of USED parts (medians of the user's batches, ESR @10 kHz)
+    USED_F = 1e4
+
+    def used_points(self):
+        return self.data.setdefault("used_points", [])
+
+    def _save(self):
+        self._trend = None
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, self.path)
+
+    def add_used_point(self, c_nom, v, esr, n, label):
+        """A point with the same label is replaced."""
+        self.data["used_points"] = [p for p in self.used_points() if p.get("label") != label] + [
+            {"C_uF": round(c_nom * 1e6, 6), "V": v, "ESR": float(f"{esr:.5g}"), "n": n, "label": label}]
+        self._save()
+
+    def remove_used_point(self, k):
+        del self.used_points()[k]
+        self._save()
+
+    def _used_10k(self, uf, v):
+        """Typical used ESR @10 kHz. Same C/V: geometric mean of the medians weighted by n. Other C/V: trend
+        log ESR = a + b log C + c log V (weights sqrt n) + local correction of the residuals (Gauss kernel in C).
+        None outside the measured region (C or V more than 2x beyond the points): no extrapolation."""
+        pts = [p for p in self.used_points() if p.get("ESR", 0) > 0 and p.get("C_uF", 0) > 0 and p.get("V", 0) > 0]
+        same = [p for p in pts if abs(p["C_uF"] / uf - 1) < 0.01 and abs(p["V"] / v - 1) < 0.01]
+        if same:
+            w = [max(1, p.get("n", 1)) for p in same]
+            return math.exp(sum(a * math.log(p["ESR"]) for a, p in zip(w, same)) / sum(w))
+        cs, vs = [p["C_uF"] for p in pts], [p["V"] for p in pts]
+        if len(pts) < 4 or len(set(cs)) < 2 or len(set(vs)) < 2:
+            return None
+        if not (min(cs) / 2 <= uf <= max(cs) * 2 and min(vs) / 2 <= v <= max(vs) * 2):
+            return None
+        if self._trend is None:
+            import numpy as np
+            sw = np.array([max(1, p.get("n", 1)) ** 0.25 for p in pts])  # lstsq squares it -> weight sqrt(n)
+            a = np.array([[1, math.log10(p["C_uF"]), math.log10(p["V"])] for p in pts])
+            y = np.array([math.log10(p["ESR"]) for p in pts])
+            k = np.linalg.lstsq(a * sw[:, None], y * sw, rcond=None)[0]
+            self._trend = ([float(x) for x in k], [float(x) for x in y - a @ k], [float(x) ** 2 for x in sw])
+        k, res, w = self._trend
+        h = float(self.data.get("used_kernel_decades", 0.3))
+        g = [wi * math.exp(-0.5 * (math.log10(p["C_uF"] / uf) / h) ** 2) for wi, p in zip(w, pts)]
+        corr = sum(a * b for a, b in zip(g, res)) / (sum(g) + 1)  # +1: fades out far from the points
+        return 10 ** (k[0] + k[1] * math.log10(uf) + k[2] * math.log10(v) + corr)
+
+    def esr_ref(self, c_nom, v_rated, f, cap_type="general"):
+        """(reference ESR, 'used') = typical used part, or (new-part limit, 'new') where no used data exist."""
+        new = self.esr_max(c_nom, v_rated, f, cap_type) if c_nom and v_rated else None
+        if not c_nom or not v_rated:
+            return None, "new"
+        u = self._used_10k(c_nom * 1e6, v_rated)
+        base = self.esr_max(c_nom, v_rated, self.USED_F, cap_type) if u else None
+        if not u or not new or not base:
+            return new, "new"
+        u *= new / base  # other test frequency: same shape as the new-part model
+        return (u if cap_type != "low_esr" else u / self.data.get("general_purpose_factor", 3.0)), "used"
 
     def voltages(self):
         return [v for v, _ in self.table]
@@ -804,6 +993,10 @@ def repair_parallel_item(it):
     return True
 
 
+def esr_ref_name(src):
+    return "typical used" if src == "used" else "new-part limit"
+
+
 def evaluate(items, batch, ev, ref=None):
     """items: list of dicts with C, D (@cap freq), ESR (@esr freq). Adds dev, ratios, status, reasons, score."""
     nom, vr = batch.get("nominal"), batch.get("v_rated")
@@ -813,6 +1006,8 @@ def evaluate(items, batch, ev, ref=None):
     td = ref.tan_delta(nom, vr) if ref and nom and tand_freq_ok(batch.get("f_c", 100)) else None
     ctype = ev.get("cap_type", "general")
     emax = ref.esr_max(nom, vr, batch.get("f_esr", 1e4), ctype) if ref and vr and nom else None
+    eref, src = ref.esr_ref(nom, vr, batch.get("f_esr", 1e4), ctype) if ref and vr and nom else (None, "new")
+    rname = esr_ref_name(src)
     for it in items:
         reasons, worst = [], 0
         it["dev"] = (it["C"] / nom - 1) * 100 if nom and it.get("C", 0) > 0 else float("nan")
@@ -826,13 +1021,13 @@ def evaluate(items, batch, ev, ref=None):
             reasons.append(f"ESR {it['esr_med']:.1f}× batch median"); worst = 2
         elif it["esr_med"] and it["esr_med"] >= ev["esr_med_warn"]:
             reasons.append(f"ESR {it['esr_med']:.1f}× batch median"); worst = max(worst, 1)
-        it["esr_cat"] = it["ESR"] / emax if emax and it.get("ESR") else None
-        s_e = (it["esr_cat"] or 0) / ev.get("esr_cat_reject", 2.0)
+        it["esr_cat"] = it["ESR"] / eref if eref and it.get("ESR") else None
+        s_e = (it["esr_cat"] or 0) / ev.get("esr_cat_reject", 2.5)
         if it["esr_cat"] is not None:
-            if it["esr_cat"] >= ev.get("esr_cat_reject", 2.0):
-                reasons.append(f"ESR {it['esr_cat']:.1f}× catalog max"); worst = 2
-            elif it["esr_cat"] >= ev.get("esr_cat_warn", 1.0):
-                reasons.append(f"ESR {it['esr_cat']:.1f}× catalog max"); worst = max(worst, 1)
+            if it["esr_cat"] >= ev.get("esr_cat_reject", 2.5):
+                reasons.append(f"ESR {it['esr_cat']:.1f}× {rname}"); worst = 2
+            elif it["esr_cat"] >= ev.get("esr_cat_warn", 1.5):
+                reasons.append(f"ESR {it['esr_cat']:.1f}× {rname}"); worst = max(worst, 1)
         # tan delta vs. new-part spec: information only (used parts) - marked, never WARN/REJECT
         it["ref_ratio"] = it["D"] / td if td and it.get("D") is not None else None
         info = []
@@ -844,7 +1039,7 @@ def evaluate(items, batch, ev, ref=None):
         it["status"] = ("OK", "WARN", "REJECT")[worst]
         it["reasons"] = "; ".join(reasons)
         it["score"] = round(max(s_c, s_m, s_e), 3)
-    return {"median_esr": med, "tan_delta_spec": td, "esr_max": emax,
+    return {"median_esr": med, "tan_delta_spec": td, "esr_max": emax, "esr_ref": eref, "esr_ref_src": src,
             "esr_ref_120": ref.esr_120(nom, vr) if ref and vr and nom else None,
             "n": len(items), "ok": sum(i["status"] == "OK" for i in items),
             "warn": sum(i["status"] == "WARN" for i in items),
@@ -976,9 +1171,10 @@ def draw_batch(fig, items, summary, ev, worst_first=False, pal=DARK, compact=Tru
                  else "Capacitance deviation - enter Nominal [µF]", **tkw)
     # --- ESR
     esr = [i["ESR"] for i in its]
-    med, emax = summary.get("median_esr"), summary.get("esr_max")
+    med, emax = summary.get("median_esr"), summary.get("esr_ref")
+    rn = esr_ref_name(summary.get("esr_ref_src"))
     if emax:
-        col2 = sev_colors([i.get("esr_cat") for i in its], ev.get("esr_cat_warn", 1.0), ev.get("esr_cat_reject", 2.0))
+        col2 = sev_colors([i.get("esr_cat") for i in its], ev.get("esr_cat_warn", 1.5), ev.get("esr_cat_reject", 2.5))
     else:
         col2 = sev_colors([i.get("esr_med") for i in its], 1.2, ev["esr_med_reject"])
     b2 = a2.bar(x, esr, width=width, color=col2, edgecolor=pal["fg"], linewidth=0.3)
@@ -989,15 +1185,15 @@ def draw_batch(fig, items, summary, ev, worst_first=False, pal=DARK, compact=Tru
         a2.axhline(mr, color=pal["accent"], ls=":", lw=1, label=f"{ev['esr_med_reject']:g}× median")
         lines.append((mr, pal["accent"], f"{ev['esr_med_reject']:g}× median {fmt_ohm(mr)}"))
     if emax:
-        ce = emax * ev.get("esr_cat_reject", 2.0)
-        a2.axhline(emax, color=pal["warn"], ls="--", lw=1.2, label=f"catalog {fmt_ohm(emax)} (new)")
-        a2.axhline(ce, color=pal["reject"], ls="--", lw=1.2, label=f"{ev.get('esr_cat_reject', 2.0):g}× catalog (end of life)")
-        lines.append((emax, pal["warn"], f"catalog {fmt_ohm(emax)} (new)"))
-        lines.append((ce, pal["reject"], f"{ev.get('esr_cat_reject', 2.0):g}× catalog {fmt_ohm(ce)}"))
+        ce = emax * ev.get("esr_cat_reject", 2.5)
+        a2.axhline(emax, color=pal["warn"], ls="--", lw=1.2, label=f"{rn} {fmt_ohm(emax)}")
+        a2.axhline(ce, color=pal["reject"], ls="--", lw=1.2, label=f"{ev.get('esr_cat_reject', 2.5):g}× {"typical" if rn == "typical used" else rn} (reject)")
+        lines.append((emax, pal["warn"], f"{rn} {fmt_ohm(emax)}"))
+        lines.append((ce, pal["reject"], f"{ev.get('esr_cat_reject', 2.5):g}× {"typical" if rn == "typical used" else rn} {fmt_ohm(ce)}"))
     _esr_ylim(a2, esr, lines, pal, fs)
     _legend(a2, pal, top=compact)
     a2.set_ylabel("ESR [Ω]", fontsize=fs)
-    a2.set_title(f"ESR @ {fmt_freq(its[-1].get('f_esr', 0))}" + (" vs catalog & batch" if emax else " vs batch (set Rated V for catalog limit)"), **tkw)
+    a2.set_title(f"ESR @ {fmt_freq(its[-1].get('f_esr', 0))}" + (f" vs {rn} & batch" if emax else " vs batch (set Rated V for the ESR reference)"), **tkw)
     # --- loss factor (information only)
     if summary.get("tan_delta_spec"):
         rr = [i["ref_ratio"] for i in its]
@@ -1182,6 +1378,13 @@ def sweep_summary(tr, ref=None):
         c = [p["Cs"] for p in pts if math.isfinite(p.get("Cs", float("nan")))]
         if len(c) > 1:
             lines.append(f"ΔCs over sweep: {(c[-1] / c[0] - 1) * 100:+.2f}%")
+    if tr["kind"] == "freq":
+        from hm8118_analysis import fit_rlc
+        ft = fit_rlc(pts)
+        if ft:
+            lines.append(f"Fit Rs-C-ESL (±{ft['err_pct']:.0f} %):")
+            lines.append(f" Rs {fmt_ohm(ft['Rs'])}  C {fmt_uF(ft['C'], 4)}")
+            lines.append(f" ESL {fmt_si(ft['L'], 'H', 3)}" if ft["L"] else " ESL not visible in this range")
     e = [p["ESR"] for p in pts]
     lines.append(f"ESR: {fmt_ohm(e[0])} → {fmt_ohm(e[-1])}")
     if ref is not None and ref is not tr:
@@ -1216,11 +1419,13 @@ td:first-child,th:first-child,td.l{text-align:left}tr.REJECT{background:#ffebee}
 .b-OK{background:#2e7d32}.b-WARN{background:#ef8f00}.b-REJECT{background:#d32f2f}
 img{max-width:100%;background:#fff;border-radius:8px;box-shadow:0 1px 3px #0002}
 pre{background:#fff;padding:10px;border-radius:6px}
-@media print{body{background:#fff}.card,table,img{box-shadow:none}}
+.small{width:auto}.small td,.small th{padding:2px 10px}
+@media print{.plist{break-before:page}body{background:#fff}.card,table,img{box-shadow:none}}
 """
 
 
 def build_report(session, ref=None):
+    import hm8118_analysis as A
     e = lambda x: html.escape("" if x is None else str(x))
     r2 = lambda v: "%.2f" % v if v else "—"
     dv = lambda v: f"{v:+.1f}" if v is not None and math.isfinite(v) else "—"
@@ -1244,20 +1449,30 @@ def build_report(session, ref=None):
                 ("reject", s["reject"], "REJECT"),
                 ("", fmt_uF(s["c_mean"]), "mean C"),
                 ("", fmt_ohm(s["median_esr"]), "median ESR"),
-                ("", fmt_ohm(s["esr_max"]), f"catalog ESR max @{fmt_freq(b['f_esr'])}"),
+                ("", fmt_ohm(s["esr_max"]), f"new-part ESR limit @{fmt_freq(b['f_esr'])}"),
+                ("", fmt_ohm(s["esr_ref"]), f"ESR ref ({esr_ref_name(s['esr_ref_src'])})"),
                 ("", f"{s['tan_delta_spec']:.2f}" if s["tan_delta_spec"] else "—", "tanδ spec (new part, info only)"))) + "</div>")
         parts.append(f"<img src='data:image/png;base64,{render_png(lambda fig, *a, pal: draw_batch(fig, *a, pal=pal, compact=False), b['items'], s, ev, False, size=(11, 9))}'>")
+        st = A.batch_stats(b["items"], ev)
+        parts.append(f"<img src='data:image/png;base64,{render_png(A.draw_histogram, b['items'], s, ev, size=(11, 4))}'>")
+        parts.append("<h3>Statistics</h3><table><tr><th></th><th>n</th><th>min</th><th>median</th><th>mean</th><th>max</th><th>σ</th></tr>" + "".join(
+            f"<tr><td>{t}</td><td>{q['n']}</td>" + "".join(f"<td>{fm(q[k])}</td>" for k in ("min", "median", "mean", "max", "std")) + "</tr>"
+            for t, q, fm in (("C", st["C"], fmt_uF), ("ESR", st["ESR"], fmt_ohm)) if q["n"]) + "</table>"
+            + (f"<div class='meta'>Cpk of C for ±{ev['tol_pct']:g} %: {st['cpk']:.2f}</div>" if st["cpk"] is not None else ""))
         parts.append("<h3>Results (measurement order)</h3><table><tr><th>ID</th><th>Status</th><th>C [µF]</th><th>ΔC %</th>"
-                     "<th>D @f<sub>C</sub></th><th>tanδ/spec</th><th>ESR [Ω]</th><th>ESR/catalog</th><th>ESR/median</th>"
-                     "<th>|Z| @f<sub>ESR</sub> [Ω]</th><th>Score</th><th class='l'>Reasons</th><th class='l'>Note</th></tr>")
+                     "<th>D @f<sub>C</sub></th><th>tanδ/spec</th><th>ESR [Ω]</th><th>ESR/ref</th><th>ESR/median</th>"
+                     "<th>|Z| @f<sub>ESR</sub> [Ω]</th><th>Score</th><th>Bin</th><th class='l'>Reasons</th><th class='l'>Note</th></tr>")
         for it in b["items"]:
             parts.append(
                 f"<tr class='{it['status']}'><td>{e(str(it['id']))}</td><td><span class='badge b-{it['status']}'>{it['status']}</span></td>"
                 f"<td>{fmt_uF(it['C'], unit=False)}</td><td>{dv(it['dev'])}</td><td>{fmt_D(it['D'])}</td>"
                 f"<td>{'<b>' + r2(it.get('ref_ratio')) + ' ⓘ</b>' if it.get('info') else r2(it.get('ref_ratio'))}</td><td>{fmt_ohm(it['ESR'])}</td><td>{r2(it.get('esr_cat'))}</td>"
                 f"<td>{r2(it.get('esr_med'))}</td><td>{fmt_ohm(it.get('Z_esr'))}</td>"
-                f"<td>{it['score']:.2f}</td><td class='l'>{e(reasons_text(it))}</td><td class='l'>{e(it.get('note', ''))}</td></tr>")
+                f"<td>{it['score']:.2f}</td><td>{e(A.bin_of(it, session.get('bins')))}</td><td class='l'>{e(reasons_text(it))}</td><td class='l'>{e(it.get('note', ''))}</td></tr>")
         parts.append("</table>")
+        parts.append(f"<h3 class='plist'>Print list: {e(b['name'])}</h3><table class='small'><tr><th>ID</th><th>Bin</th><th>Status</th><th>C</th><th>ESR</th><th class='l'>Note</th><th>☐</th></tr>"
+                     + "".join(f"<tr><td>{e(it['id'])}</td><td>{e(A.bin_of(it, session.get('bins')))}</td><td>{it['status']}</td><td>{fmt_uF(it['C'], 4)}</td>"
+                               f"<td>{fmt_ohm(it['ESR'], digits=4)}</td><td class='l'>{e(it.get('note', ''))}</td><td>☐</td></tr>" for it in b["items"]) + "</table>")
     traces = session.get("traces", [])
     if traces:
         parts.append("<h2>Sweeps</h2>")
@@ -1295,7 +1510,7 @@ def build_report(session, ref=None):
     if ref:
         parts.append(f"<h2>Reference</h2><div class='meta'>{e(ref.data.get('source', ''))}<br>{e(ref.data.get('note', ''))}"
                      f"<br>{e(ref.data.get('esr_100kHz_source', ''))}<br>{e(ref.data.get('general_purpose_note', ''))}"
-                     f"<br>{e(ref.data.get('small_c_note', ''))}<br>{e(ref.data.get('hf_freq_note', ''))}</div>")
+                     f"<br>{e(ref.data.get('small_c_note', ''))}<br>{e(ref.data.get('hf_freq_note', ''))}<br>{e(ref.data.get('used_note', ''))}</div>")
     parts.append(f"<p class='meta' style='margin-top:30px'>Generated by HM8118 capacitor tester v{APP_VERSION} · author: {e(APP_AUTHOR)}</p>")
     parts.append("</body></html>")
     return "\n".join(parts)

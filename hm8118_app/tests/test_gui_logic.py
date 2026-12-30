@@ -8,7 +8,8 @@ if os.path.exists(core.CONFIG_PATH): os.remove(core.CONFIG_PATH)
 core.AUTOSAVE_PATH = os.path.join(HERE, "_autosave", "hm8118_autosave.json")
 for _p in (core.AUTOSAVE_PATH, core.AUTOSAVE_PATH + ".bak"):
     if os.path.exists(_p): os.remove(_p)
-json.dump({"simulator": True, "settle_s": 0, "cal_wait_s": 0}, open(core.CONFIG_PATH, "w"))
+# circuit 1 = PAR on purpose: the app must find SER (0) by itself on the first capacitor
+json.dump({"circuit": 1, "defaults_rev": 11, "simulator": True, "settle_s": 0, "cal_wait_s": 0}, open(core.CONFIG_PATH, "w"))
 import hm8118_app as appm
 
 
@@ -86,7 +87,7 @@ def main():
     assert "[" not in app.tiles["C"][2].kw["text"] and len(app.tiles["C"][0].kw["text"].replace(".", "")) == 5
     assert len(app.tiles["D"][0].kw["text"].split(".")[1]) == 4
     assert app._rlc_last and app._rlc_last["f"] == 100 and app._rlc_last["f_esr"] == 10e3, app._rlc_last
-    assert app.tiles["C"][0].kw["text"] != "—" and "catalog" in app.tiles["ESR"][1].kw["text"], app.tiles["ESR"][1].kw
+    assert app.tiles["C"][0].kw["text"] != "—" and "typical used" in app.tiles["ESR"][1].kw["text"], app.tiles["ESR"][1].kw
     assert "10kHz" in app.tiles["ESR"][2].kw["text"] and "100Hz" in app.tiles["C"][2].kw["text"]
     assert "spec" in app.tiles["D"][1].kw["text"] and "×" in app.tiles["D"][1].kw["text"]
     assert "120" not in app.lbl_rrefinfo.kw["text"]
@@ -107,7 +108,7 @@ def main():
     # open -> short message, tiles cleared
     app.inst.sim_state = "open"; app.rlc_once(); pump(app, lambda: not app.busy)
     assert app._rlc_last is None and app.lbl_rstate.kw["text"].startswith("OPEN")
-    assert app.status_lbl.kw["text"].startswith("OPEN") and len(app.status_lbl.kw["text"]) < 50
+    assert app.status_lbl.kw["text"].startswith("OPEN") and len(app.status_lbl.kw["text"]) < 80
     app.inst.sim_state = "part"
     # continuous: Measure turns into Pause
     app.start_cont(); assert "Pause" in app.btn_rmeas.kw["text"]
@@ -130,7 +131,7 @@ def main():
     assert {i["status"] for i in its} <= {"OK", "WARN", "REJECT"}
     ids = [str(app.tree.item(c)["values"][0]) for c in app.tree.get_children()]
     assert ids == [str(i) for i in range(1, 13)], ids  # always measurement order
-    assert "Catalog ESR max" in app.lbl_bref.kw["text"]
+    assert "ESR ref (typical used)" in app.lbl_bref.kw["text"]
     assert all(i.get("readout") == "Z-THETA" for i in its)
     # tan delta never decides the status
     for i in its: i["D"] = 5.0
