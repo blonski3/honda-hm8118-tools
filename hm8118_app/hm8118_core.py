@@ -803,7 +803,16 @@ class Reference:
         self.z100 = sorted(((float(k), v) for k, v in self.data.get("esr_100kHz_low_esr_ohm", {}).items()))
         ff = self.data.get("hf_freq_factor") or {"1000": 2.0, "10000": 1.4, "100000": 1.0}
         self.ff = sorted((float(k), float(v)) for k, v in ff.items())
-        self.path = path
+        # own points live in a separate file, so that unpacking a new version never overwrites them
+        self.user_path = os.path.join(os.path.dirname(path), "esr_user_points.json")
+        self.shipped = list(self.data.get("used_points", []))
+        try:
+            with open(self.user_path, encoding="utf-8") as f:
+                u = json.load(f)
+            gone = set(u.get("removed", []))
+            self.data["used_points"] = [p for p in self.shipped if p.get("label") not in gone] + list(u.get("added", []))
+        except (OSError, ValueError, AttributeError):
+            pass
         self._trend = None
 
     # --- v0.11: typical ESR of USED parts (medians of the user's batches, ESR @10 kHz)
@@ -814,10 +823,12 @@ class Reference:
 
     def _save(self):
         self._trend = None
-        tmp = self.path + ".tmp"
+        pts = self.used_points()
+        out = {"added": [p for p in pts if p not in self.shipped], "removed": [p.get("label") for p in self.shipped if p not in pts]}
+        tmp = self.user_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, self.path)
+            json.dump(out, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, self.user_path)
 
     def add_used_point(self, c_nom, v, esr, n, label):
         """A point with the same label is replaced."""
