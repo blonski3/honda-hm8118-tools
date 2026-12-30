@@ -83,7 +83,7 @@ class SimElm:
         self.honda = False
         self.timeout = 0.005; self.baudrate = 38400; self.port = "SIM-ELM"
         self.rx = bytearray(); self.pending = []; self.tx = bytearray(); self.t0 = time.time()
-        self.busy_until = 0.0; self._defaults()
+        self.busy_until = 0.0; self._defaults(); K.sim_reset()
 
     def _defaults(self):
         self.echo = True; self.headers = False; self.spaces = True; self.st = 0x32; self.at = 1
@@ -153,7 +153,7 @@ class SimElm:
             if a == "@1":
                 return self._reply(c, ["OBDII to RS232 Interpreter"], bt)
             if a == "RV":
-                return self._reply(c, [f"{12.3 + random.random() * 0.3:.1f}V"], bt)
+                return self._reply(c, [f"{K.sim_state(time.time() - self.t0)['volt'] + random.random() * 0.1 - 0.05:.1f}V"], bt)
             if a == "DP":
                 return self._reply(c, [("AUTO, " if self.proto == "0" else "") + "ISO 9141-2"], bt)
             if a == "DPN":
@@ -1579,23 +1579,23 @@ class PerfReader:
         self.be = be; self.w = w; self.kkl = be.kind == "KKL"; self.fails = 0
         self.names = {"rpm": (CS.HONDA_CSV["RPM"] if self.kkl else (CS.RPM, "rpm")), "spd": (CS.HONDA_CSV["Speed"] if self.kkl else (CS.SPD, "km/h")),
                       "map": (CS.HONDA_CSV["MAP"] if self.kkl else (CS.MAP, "kPa")), "tps": (CS.HONDA_CSV["TPS"] if self.kkl else (CS.TPS, "%")),
-                      "iat": (CS.HONDA_CSV["IAT"] if self.kkl else (CS.IAT, CS.C))}
+                      "iat": (CS.HONDA_CSV["IAT"] if self.kkl else (CS.IAT, CS.C)), "ect": (CS.HONDA_CSV["ECT"] if self.kkl else (CS.ECT, CS.C))}
 
     def get(self, what):
-        """what: 'rpm' | 'spd' | 'map' | 'tps' | 'iat'. Zwraca {nazwa: wartosc} i czas polowy zapytania (perf_counter)."""
+        """what: 'rpm' | 'spd' | 'map' | 'tps' | 'iat' | 'ect'. Zwraca {nazwa: wartosc} i czas polowy zapytania (perf_counter)."""
         t = time.perf_counter(); out = {}
         if self.kkl:
             k = self.be.link
             if not k.honda_alive() and not k.honda_enter()[0]:
                 self._fail(); return {}, t
-            a, n = (0x00, 3) if what in ("rpm", "spd") else ((0x11, 4) if what in ("iat", "map", "tps") else (0x00, 3))
+            a, n = (0x00, 3) if what in ("rpm", "spd") else ((0x10, 5) if what == "ect" else (0x11, 4))
             t = time.perf_counter(); d, _ = k.honda_read(a, n)
             if d is None:
                 self._fail(); return {}, t
             v = K.honda_values({a + i: b for i, b in enumerate(d)})
-            out = {q: v[h] for q, h in (("rpm", "RPM"), ("spd", "Speed"), ("map", "MAP"), ("tps", "TPS"), ("iat", "IAT")) if h in v}
+            out = {q: v[h] for q, h in (("rpm", "RPM"), ("spd", "Speed"), ("map", "MAP"), ("tps", "TPS"), ("iat", "IAT"), ("ect", "ECT")) if h in v}
         else:
-            pid = {"rpm": 0x0C, "spd": 0x0D, "map": 0x0B, "tps": 0x11, "iat": 0x0F}[what]
+            pid = {"rpm": 0x0C, "spd": 0x0D, "map": 0x0B, "tps": 0x11, "iat": 0x0F, "ect": 0x05}[what]
             d = self.be.get_pid(pid)
             if d is None:
                 self._fail(); return {}, t
@@ -1614,17 +1614,20 @@ class PerfReader:
 
 
 PERF_INFO = {
-    "dyno": "2. albo 3. bieg, ok. 1800–2000 rpm, gaz do podłogi do ok. 6000 rpm, puść gaz. Powtórz 2–3 razy, najlepiej w obie strony.",
+    "dyno": "2. bieg od 2000 do 6000 rpm (ok. 28–85 km/h) albo 3. bieg od 2000 do 4000 rpm (ok. 90 km/h), gaz do podłogi. "
+            "Potem ten sam odcinek w drugą stronę – wynik to średnia z pary.",
+    "coast": "Rozpędź się do ok. 95 km/h, wrzuć luz (silnik pracuje) i tocz się do 50 km/h bez hamowania. Potem to samo w drugą stronę.",
     "accel": "Zatrzymaj się, poczekaj na GOTOWE, ruszaj na pełnym gazie. Koniec wykrywa się sam (zwolnienie o 6 km/h).",
 }
 
 
-def perf_test(be, out, mode="dyno", stop=lambda: False, csv_dir=None, tell=lambda *a: None, max_runs=5, wot=60.0):
+def perf_test(be, out, mode="dyno", stop=lambda: False, csv_dir=None, tell=lambda *a: None, max_runs=6, wot=60.0):
     # wot i 'tps' w oknie: gaz 0-100 % (pelna skala z kalibracji przepustnicy), nie surowe 11-93 % PID 0111
-    """mode 'dyno': krzywa mocy i momentu z rozpedzania na jednym biegu; 'accel': czasy 0-50 / 0-100 / 60-100 km/h, 100 m, 402 m.
+    """mode 'dyno': krzywa mocy i momentu z rozpedzania na jednym biegu; 'accel': czasy 0-50 / 0-100 / 60-100 km/h, 100 m, 402 m;
+    'coast': wybieg na luzie (opory). Hamownia i wybieg licza przejazdy parami: +1 = tam, -1 = z powrotem.
     Przejazdy wykrywane sa same - kierowca niczego nie klika. tell(stan, wartosci, przejazdy) aktualizuje okno.
     Zwraca (przejazdy, sciezka CSV)."""
-    out(f"=== {'Hamownia drogowa: moc i moment' if mode == 'dyno' else 'Przyspieszenie'} ({be.kind}) ===")
+    out(f"=== {({'dyno': 'Hamownia drogowa: moc i moment', 'coast': 'Wybieg: opory auta'}).get(mode, 'Przyspieszenie')} ({be.kind}) ===")
     out("  " + PERF_INFO[mode])
     w = CS.CsvWriter(csv_dir) if csv_dir else None; rd = PerfReader(be, w); runs = []; cur = {}; iat = None
     buf = {k: deque(maxlen=4000) for k in ("rpm", "spd", "map", "tps")}; state = "czekam"; i = 0; peak = 0.0; t_run = 0.0; low = 0
@@ -1643,12 +1646,13 @@ def perf_test(be, out, mode="dyno", stop=lambda: False, csv_dir=None, tell=lambd
         q = [(t, x) for t, x in buf[k] if a <= t <= b]
         return ([t for t, _ in q], [x for _, x in q])
     try:
-        take("iat"); iat = cur.get("iat"); n0 = time.perf_counter(); cnt = 0
+        take("iat"); iat = cur.get("iat"); take("ect"); n_ect = 0; n0 = time.perf_counter(); cnt = 0
         while not stop() and len(runs) < max_runs:
             i += 1; cnt += 1
             if mode == "dyno":
                 if state == "czekam":
-                    take(("rpm", "tps", "spd")[i % 3])
+                    n_ect += 1
+                    take("ect" if n_ect % 40 == 0 else ("rpm", "tps", "spd")[i % 3])
                     if cur.get("tps", 0) >= wot and cur.get("rpm", 0) > 1200 and cur.get("spd", 0) > 8:
                         state = "pomiar"; t_run = time.perf_counter() - 1.0; peak = cur["rpm"]; low = 0; i = 0
                 else:
@@ -1659,16 +1663,35 @@ def perf_test(be, out, mode="dyno", stop=lambda: False, csv_dir=None, tell=lambd
                         t1 = max((t for t, x in buf["rpm"] if t >= t_run and x >= peak - 1), default=time.perf_counter())
                         # poczatek = pierwszy odczyt RPM po pelnym otwarciu przepustnicy
                         tw = next((t for t, x in buf["tps"] if t >= t_run and x >= wot), t_run)
-                        rp = series("rpm", tw, t1)
-                        d = P.road_dyno(rp, series("spd", tw, t1), series("map", tw, t1 + 0.3), iat) if rp[0] and rp[1][-1] - rp[1][0] >= 900 else None
+                        rp = series("rpm", tw, t1); bad = P.run_reject(rp, series("spd", tw, t1), cur.get("ect"))
+                        d = None if bad else P.road_dyno(rp, series("spd", tw, t1), series("map", tw, t1 + 0.3), iat)
                         if d:
-                            d["nr"] = len(runs) + 1; runs.append(d)
+                            d["nr"] = len(runs) + 1; d["dir"] = -1 if len(runs) % 2 else 1; d["ect"] = cur.get("ect"); runs.append(d)
+                            cur["msg"] = f"Przejazd {d['nr']} zaliczony. " + ("Zawróć i powtórz ten sam odcinek." if d["dir"] > 0 else "Para gotowa. Możesz zakończyć albo zrobić drugą parę.")
                             out(f"  przejazd {d['nr']}: {d['gear']}. bieg, {rp[1][0]:.0f} → {rp[1][-1]:.0f} rpm w {d['dur']:.1f} s ({d['n']} próbek): "
                                 f"moc {d['ps']:.0f} KM @ {d['ps_rpm']:.0f}, moment {d['nm']:.0f} Nm @ {d['nm_rpm']:.0f}"
                                 + (f", z MAP {d['ps_map']:.0f} KM" if d["ps_map"] else ""))
-                        elif rp[0]:
-                            out(f"  odrzucony przejazd: {rp[1][0]:.0f} → {rp[1][-1]:.0f} rpm (potrzebne co najmniej 900 rpm na jednym biegu)")
+                        else:
+                            bad = bad or "za mało próbek do obliczeń"; cur["msg"] = f"Przejazd odrzucony: {bad}. Powtórz w tę samą stronę."; out(f"  odrzucony przejazd: {bad}")
                         state = "czekam"; cur.pop("tps", None)
+            elif mode == "coast":
+                take("tps" if i % 9 == 5 else "rpm" if i % 9 in (2, 7) else "spd"); v, r = cur.get("spd", 0), cur.get("rpm", 9999)
+                free = r < min(1500, v / P.GEARS[4] * 1000 * 0.75) and cur.get("tps", 100) < 8      # luz: obroty duzo nizsze niz na 5. biegu, gaz puszczony
+                if state == "czekam":
+                    if free and v >= 80:
+                        state = "pomiar"; t_run = time.perf_counter(); low = 0; cur.pop("msg", None)
+                else:
+                    low = 0 if free or v < P.COAST[1] else low + 1
+                    if v < P.COAST[1] or low >= 3 or time.perf_counter() - t_run > 120:
+                        sp = series("spd", t_run, time.perf_counter()); fit = P.coast_fit(sp[0], [x + 0.5 for x in sp[1]]) if v < P.COAST[1] else None      # ECU obcina ulamek km/h
+                        if fit:
+                            runs.append({"fit": fit, "dir": -1 if len(runs) % 2 else 1, "nr": len(runs) + 1, "spd": sp})
+                            cur["msg"] = f"Wybieg {len(runs)} zaliczony. " + ("Zawróć i powtórz ten sam odcinek." if len(runs) % 2 else "Para gotowa.")
+                            out(f"  wybieg {len(runs)}: {sp[1][0]:.0f} → {sp[1][-1]:.0f} km/h w {sp[0][-1] - sp[0][0]:.0f} s ({len(sp[0])} próbek)")
+                        else:
+                            why = "za mało próbek" if v < P.COAST[1] else "dodano gazu albo wrzucono bieg przed 50 km/h"
+                            cur["msg"] = f"Wybieg odrzucony: {why}. Powtórz w tę samą stronę."; out(f"  odrzucony wybieg: {why}")
+                        state = "czekam"
             else:
                 if state == "pomiar" and be.kind == "ELM":     # 5.11: w trakcie rozpedzania prawie tylko predkosc (RPM co 8.)
                     take("rpm" if i % 8 == 0 else "spd")

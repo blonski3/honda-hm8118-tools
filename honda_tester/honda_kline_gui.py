@@ -21,8 +21,8 @@ import bt_scan as B
 BASE = os.path.dirname(os.path.abspath(__file__))
 CFG_PATH = os.path.join(BASE, "kkl_gui_config.json")
 LOG_DIR = os.path.join(BASE, "logs")
-APP_VER = "5.14"
-CS.APP_TAG = APP_VER            # 5.13: nazwy CSV z wersja, np. "2026-12-29 07-15-00 v5.14.csv"
+APP_VER = "5.15"
+CS.APP_TAG = APP_VER            # 5.13: nazwy CSV z wersja, np. "2026-12-30 07-15-00 v5.15.csv"
 
 _AF = "AFBFB3B2C1DBB3"          # dane ramki wejscia w tryb Hondy (naglowek 68 6A F5, sume dokleja ELM)
 _ELM_FRESH = ["ATPC", "WAIT 6000", "ATSP3", "ATH1", "ATS1", "ATAL", "ATAT0", "ATSTFF"]
@@ -61,7 +61,7 @@ REMOVED_PRESETS = (
     "[ELM] Honda v5: ATSTFF + ATBD (jak terminal Car Scannera, v4.8)", "[KKL] Honda: wejscie + odczyt 00..2F (v4.6)",
     "[ELM] Twoje stare testy - poprawione (ISO + mode 21)", "[ELM] Mode 21 z naglowkiem 6C10F1 (v4.5)")
 DEFAULT_CFG = {"kind": "KKL", "port": "", "mac": "", "sim": False, "p4_ms": 2, "gap_ms": 60, "init_method": "break",
-               "b1s2": False, "fast": "0C,0B,0D,11,06", "slow": "07,05,0F,0E", "slow_every": 1, "cfg_ver": 59, "csv": True,
+               "b1s2": False, "fast": "0C,0B,0D,11,06", "slow": "07,05,0F,0E", "slow_every": 1, "cfg_ver": 60, "csv": True,
                "preset_delay_ms": 200, "elm_baud": 38400, "elm_proto": "3", "elm_rc": True,
                "elm_extra": "ATAT0;ATST16", "honda_baud": 10400, "honda_cmd": "20", "honda_len": "10",
                "honda_addr": "00,10,20", "honda_scan": False, "honda_wake": "", "honda_iso": True, "o2_seconds": 30,
@@ -71,8 +71,8 @@ DEFAULT_CFG = {"kind": "KKL", "port": "", "mac": "", "sim": False, "p4_ms": 2, "
                "ecu_profile": "auto", "ecu_detected": "", "engine": "D16Y7", "honda_ign_off": 46.0, "honda_ign_div": 4.0,
                "honda_iacv": "28", "honda_fast": False, "honda_slow_blocks": K.HONDA_SLOW_BLOCKS, "alt_hi": T.ALT_HI_ABOVE,
                "alt_lo": T.ALT_LO_BELOW, "sniff_port": "",
-               "car_mass": 1150.0, "car_cda": 0.62, "drive_loss": 13.0, "bridge_port": 35000,       # osiagi, most Wi-Fi
-               "tps_min": 11.0, "tps_max": 93.0, "tyre": "185/60R14", "map_ref": 101.3,           # kalibracja przepustnicy, opony, MAP odniesienia
+               "car_mass": 1150.0, "car_cda": 0.62, "car_crr": 0.012, "drive_loss": 13.0, "bridge_port": 35000,       # osiagi, most Wi-Fi
+               "tps_min": 11.0, "tps_max": 92.2, "tyre": "185/60R14", "map_ref": 101.3,           # kalibracja przepustnicy, opony, MAP odniesienia
                "live_mode": "profile", "live_profile": "Jazda", "live3_ELM": ["RPM", "MAP", "TPS"], "live3_KKL": ["RPM", "MAP", "TPS"],
                "live_series": ["RPM", "MAP", "TFT", "—"], "live_layout": "osobno", "live_win": "1 min",
                "presets": DEFAULT_PRESETS, "sensors": None,
@@ -80,7 +80,9 @@ DEFAULT_CFG = {"kind": "KKL", "port": "", "mac": "", "sim": False, "p4_ms": 2, "
                "trip_profile": "Jazda", "profiles": {}, "al_ect": 100, "al_volt": 13.2, "al_tft": 20, "al_sound": True,
                "commute_end_min": 3, "commute_split_h": 12, "commute_cmp_n": 5,
                # 5.11: Dojazd bez rozruchu, KKL koniec ramki po dlugosci + P3, symulator ze zgaszonym silnikiem, test Hondy
-               "commute_nostart_min": 20, "kkl_len_end": False, "kkl_p3_ms": 55, "sim_engine_off_s": 0, "honda_trip_min": 10}
+               "commute_nostart_min": 20, "kkl_len_end": False, "kkl_p3_ms": 55, "sim_engine_off_s": 0, "honda_trip_min": 10,
+               # 5.15: przelozenia i baza auta (None = wartosci startowe), temperatura do SAE J1349, symulator
+               "gears": None, "car_db": None, "amb_t": "", "sim_warm": False, "sim_fault": False, "sim_log": ""}
 INT_KEYS = ("p4_ms", "gap_ms", "preset_delay_ms", "elm_baud", "honda_pause_ms", "bridge_port", "inj_ccmin", "car_mass", "kkl_p3_ms",
             "sim_engine_off_s")
 CFG_DETAIL = []                                    # 5.14: szczegoly techniczne tych problemow - tylko log sesji
@@ -101,10 +103,54 @@ LIVE_ELM_PIDS = (0x0C, 0x0D, 0x0B, 0x11, 0x05, 0x0F, 0x06, 0x07, 0x0E, 0x04, 0x0
 HONDA_TILES = ("RPM", "MAP", "ECT", "IAT", "TPS", "STFT", "LTFT", "TFT", "Wtrysk", "IDC", "Zaplon", "IACV", "O2",
                "Bateria", "ELD", "ALTF", "Load", "CelJal", "Speed")
 
+# 5.15: baza auta - wartosci startowe. Kopia w pliku ustawien (cfg["car_db"]) jest potem aktualizowana testami.
+# klucz: (temat, rodzaj, tresc, data, wersja aplikacji, czego dotyczy: auto / ECU / ELM / KKL, id ECU albo adaptera, raport, krok testow).
+# "krok" = klucz z TEST_STEPS: dopoki wpis jest i dotyczy podlaczonego ECU / adaptera, "Wszystkie testy" go pomijaja.
+ECU_ID = "BE3EB810"                                # odpowiedz 0100 tego ECU
+def _db(topic, kind, val, date="", ver="", ad="auto", rid="", report="", step=""):
+    return {"topic": topic, "kind": kind, "val": val, "date": date, "ver": ver, "ad": ad, "id": rid, "report": report, "step": step}
+DB_START = {
+    "auto": _db("Auto", "", "Civic EJ6 1996, import z Kanady, D16Y7 (bez VTEC), manual 5b, bez ABS, z ELD"),
+    "obd": _db("OBD2", "POMIAR", "ISO 9141-2, 10400 baud, init 5 baud adres 33, klucze 08 08, nagłówek 686AF1, ECU 10; KWP, tryby 09 / 21 / 22 i multi-PID: brak", "2026-12-27", "5.8", "ECU", ECU_ID),
+    "pids": _db("PID-y", "POMIAR", "0100 = BE 3E B8 10: 16 PID-ów 01 03 04 05 06 07 0B 0C 0D 0E 0F 11 13 14 15 1C", "2026-12-28", "5.10", "ECU", ECU_ID, "", "pids"),
+    "hprobe": _db("Protokół Hondy", "POMIAR", "init + 68 6A F5 AF BF B3 B2 C1 DB B3 E9 → 48 6B 10 EF B2; odczyt 20 05 adres ile suma, najwyżej 16 B w stronie", "2026-12-27", "5.8", "ECU", ECU_ID, "", "hprobe"),
+    "sens": _db("Czujniki własne", "POMIAR", "tryby 21xx: NO DATA na ELM i KKL; nowe definicje sprawdza karta Czujniki", "2026-12-27", "5.8", "ECU", ECU_ID, "", "sens"),
+    "mem": _db("Pamięć 00–FF", "POMIAR", "skan tylko przy zgaszonym silniku; brakuje skanu przy pracującym", "2026-12-27", "5.8", "ECU", ECU_ID),
+    "ecu": _db("Typ ECU", "WNIOSEK", "najpewniej P2E: 0x3C = FF, 0x0A bit 4 = 0, ID 78–7F = 00 96 07 04 04 00 03 00. Rozstrzyga naklejka 37820-…", "2026-12-27", "5.8", "ECU", ECU_ID),
+    "ediag": _db("ELM327: komendy", "POMIAR", "klon v1.5; ATPC nie zamyka sesji, ATBD działa, ATST bez wpływu na czas", "2026-12-28", "5.10", "ELM", "", "", "ediag"),
+    "belm": _db("ELM327: szybkość", "POMIAR", "192 ms na zapytanie; kilka PID-ów w jednym zapytaniu: nie", "2026-12-28", "5.10", "ELM", "", "", "belm"),
+    "helm": _db("Honda przez ELM", "POMIAR", "10 wariantów wejścia, dwa razy: bez odpowiedzi EF. Dane Hondy tylko przez KKL", "2026-12-28", "5.10", "ELM", "", "", "helm"),
+    "bkkl": _db("KKL: szybkość OBD2", "POMIAR", "118 ms na PID (init break, P4 2 ms, cisza 60 ms); cisza 40 ms = 50 % błędów", "2026-12-27", "5.8", "KKL", "", "", "bkkl"),
+    "hbench": _db("KKL: szybkość Hondy", "POMIAR", "26 ms na blok, przerwa 20 ms bez błędów", "2026-12-27", "5.8", "KKL", "", "", "hbench"),
+    "hentry": _db("KKL: wejście w tryb Hondy", "POMIAR", "init 0x33 + ramka AF", "2026-12-27", "5.8", "KKL", "", "", "hentry"),
+    "tps": _db("Przepustnica", "POMIAR", "zamknięta 11,0 %, pełna 92,2 % (skala PID 0111). Powtórz po wymianie czujnika", "2026-12-28", "5.10", "ECU", ECU_ID, "", "tpscal"),
+    "ign": _db("Zapłon Hondy", "HIPOTEZA", "(raw − 46) / 4; raw 2B przy zgaszonym silniku daje −0,75°. Sprawdzi „Honda vs OBD2”"),
+    "gears": _db("Przełożenia", "POMIAR", "km/h na 1000 rpm: 7,8 / 14,2 / 22,5 / 29,0 / 37,8 (biegi 3–5 z logu 30.12)", "2026-12-30", "5.13"),
+    "power": _db("Moc", "WNIOSEK", "moc z rozpędzania i z MAP: jeden przejazd zgodny do ok. 10 %, sześć przejazdów średnio od −12 do +11 %, pojedyncze punkty od −25 do +28 %. Potrzebna para przejazdów", "2026-12-27", "5.8"),
+    "coast": _db("Opory", "HIPOTEZA", "Cd·A 0,62 m², toczenie 0,012 (przyjęte). Zmierzy je test „Wybieg”"),
+    "mass": _db("Masa", "WNIOSEK", "sedan DX, manual: 1052 kg (2319 lb, dane USA) + 90 kg kierowca, w zaokrągleniu 1150 kg"),
+    "tyre": _db("Opony", "", "185/60 R14: obwód 1,815 m (geometryczny)"),
+    "mix": _db("Mieszanka", "POMIAR", "LTFT +4,7 %, TFT +6…10 %, bez kodów: stale lekko uboga, ECU to koryguje. Wymiana filtra paliwa zaplanowana", "2026-12-28", "5.10"),
+    "charge": _db("Ładowanie", "POMIAR", "13,5–14,3 V, prawie cały czas HI; LO wystąpiło 28.12 przez 0,2 min", "2026-12-28", "5.10"),
+    "mapref": _db("MAP odniesienia", "POMIAR", "98 kPa (28.12, 8 odczytów bez rozrzutu). Zależy od pogody, więc mierz przy każdej okazji", "2026-12-28", "5.10"),
+    "inj": _db("Wtryskiwacze", "HIPOTEZA", "D16Y7: przyjęte 190 cm³/min (240 dotyczy D16Y8)"),
+}
+# ktory wpis zapisuje dany krok testow (reszta krokow nie zostawia trwalych ustalen)
+STEP_DB = {"pids": "pids", "hprobe": "hprobe", "sens": "sens", "mem": "mem", "ecuid": "ecu", "ediag": "ediag", "belm": "belm", "helm": "helm",
+           "bkkl": "bkkl", "hbench": "hbench", "hentry": "hentry", "haf": "haf"}     # przepustnice zapisuje sama kalibracja
+STEP_AD = {"ediag": "ELM", "belm": "ELM", "helm": "ELM", "bkkl": "KKL", "hbench": "KKL", "hentry": "KKL"}       # reszta dotyczy ECU
+STEP_TOPIC = {"haf": "Warianty ramki AF"}
+# zadanie z przycisku -> krok testow (udany pojedynczy test tez aktualizuje baze)
+TASK_STEP = {"Honda przez ELM": "helm", "analiza wejścia Hondy": "hentry", "benchmark ELM": "belm", "benchmark Hondy": "hbench", "benchmark KKL": "bkkl",
+             "diagnoza ELM": "ediag", "odczyt obsługiwanych danych": "pids", "rozpoznanie ECU": "ecuid", "skan pamięci": "mem",
+             "wejście w tryb Hondy": "hprobe", "warianty ramki AF": "haf"}
+
 # palette
 BG, PANEL, CARD, FG, MUTED = "#15161a", "#1d1f24", "#25282e", "#e8e8ea", "#8b9099"
 ACC, ACC2, GREEN, YELLOW, RED = "#4f8cff", "#2f5fbf", "#3fb950", "#e3b341", "#f85149"
 MARK = "#c678dd"
+PLOT, GRIDC, DIMLINE, NEUTRAL = "#0f1013", "#23262c", "#5a5f68", "#3a3d44"          # tlo wykresu, siatka, linie w tle, stan obojetny
+BAND_PS, BAND_NM, OK_BG, BAD_BG = "#3a2417", "#16293f", "#1f6f3a", "#a32a25"      # pasma niepewnosci mocy i momentu, tla stanu
 SER = ("#338ced", "#e76624", "#00a888", "#d28e05")       # kolory serii (te same co w charts.py)
 B_OK, B_WARN, B_BAD, B_COLD = "#16281d", "#322a12", "#321a1a", "#15233a"
 TAB_LOGS, TAB_SENS = "Logi", "Czujniki"
@@ -198,6 +244,8 @@ def load_cfg():
             cfg["fast"], cfg["slow"] = DEFAULT_CFG["fast"], DEFAULT_CFG["slow"]     # 5.11: STFT w szybkich (TFT / IDC ze swiezego STFT)
         if ver < 59 and saved.get("live_mode") == "all":    # 5.14: Live zaczyna od profilu; wlasna lista zostaje w "Zaawansowane"
             cfg["live_mode"] = "profile"
+        if ver < 60 and float(saved.get("tps_max", 93)) == 93:      # 5.15: stara wartosc domyslna -> pomiar 28.12; wlasna kalibracja zostaje
+            cfg["tps_max"] = 92.2
         cfg["cfg_ver"] = DEFAULT_CFG["cfg_ver"]
     except LookupError:
         pass
@@ -209,6 +257,8 @@ def load_cfg():
             cfg[k] = int(round(float(cfg[k])))
         except (KeyError, TypeError, ValueError):
             cfg[k] = DEFAULT_CFG[k]
+    if not isinstance(cfg.get("car_db"), dict):
+        cfg["car_db"] = json.loads(json.dumps(DB_START))
     if cfg.get("sensors") is None:
         cfg["sensors"] = json.loads(json.dumps(DEFAULT_SENSORS))
     return cfg
@@ -236,6 +286,7 @@ class App:
         self.history = []; self.hist_pos = 0; self.tiles = {}; self._connecting = False
         self.snaps = {}; self.mem_last = None                       # zrzuty pamieci Hondy A/B
         self.marker_n = 0; self.pending_marks = []; self.live_marks = []; self.live_t0 = time.time()
+        self._cap = None; self._cap_run = False; self.ecu_id = ""; self.db_tree = None      # 5.15: baza auta
         self._rewrap = []; self.perf = None; self.perf_win = None; self._chart_upd = 0.0
         self._log_boxes = []; self._mark_last = 0.0                  # znacznik spacja / M
         os.makedirs(LOG_DIR, exist_ok=True)
@@ -322,6 +373,11 @@ class App:
         s.configure("Horizontal.TScale", background=ACC, troughcolor=CARD, bordercolor=BG, lightcolor=ACC, darkcolor=ACC2)
         s.configure("Vertical.TScrollbar", background=CARD, troughcolor=BG, arrowcolor=MUTED, bordercolor=BG)
         s.map("Vertical.TScrollbar", background=[("disabled", BG), ("active", "#30343b")], arrowcolor=[("disabled", BG)])
+        s.configure("Card.TFrame", background=PANEL); s.configure("Card.TLabel", background=PANEL); s.configure("CardMuted.TLabel", background=PANEL, foreground=MUTED)
+        s.configure("Card.TCheckbutton", background=PANEL, foreground=FG); s.map("Card.TCheckbutton", background=[("active", PANEL)])
+        s.configure("Nav.TRadiobutton", background=BG, foreground=FG, padding=(12, 8), indicatorsize=0, borderwidth=0, font=UI)
+        s.map("Nav.TRadiobutton", background=[("selected", CARD), ("active", PANEL)], indicatorcolor=[])
+        s.layout("Nav.TRadiobutton", [("Radiobutton.padding", {"sticky": "nswe", "children": [("Radiobutton.label", {"sticky": "nswe"})]})])
         s.configure("TPanedwindow", background=BG); s.configure("Sash", sashthickness=6, background=PANEL)
 
     def _textbox(self, parent, height=None, follow=True):
@@ -515,26 +571,62 @@ class App:
     # ================================================================ zakladka Testy (jeden zestaw, adapter z polaczenia)
     # klucz, nazwa, adapter ("ELM" / "KKL" / "oba"), wymaga pracujacego silnika, znany wynik (None = testuj)
     TEST_STEPS = (
-        ("ident", "Identyfikacja adaptera", "ELM", False, None),
-        ("echo", "Test kabla (echo K-line)", "KKL", False, None),
-        ("iso", "Inicjalizacja ISO 9141-2 i odczyt OBD2", "KKL", False, None),
-        ("pids", "Obsługiwane PID-y + odczyt każdego", "oba", False, None),
-        ("tpscal", "Kalibracja: MAP odniesienia + przepustnica (silnik zgaszony)", "oba", "off", None),
-        ("dtc", "Kody 03/07, MIL, monitory, freeze frame", "oba", False, None),
-        ("o2", "Sonda O2 B1S1", "oba", True, None),
-        ("ediag", "Diagnoza ELM (co klon robi z komendami)", "ELM", False, None),
-        ("helm", "Honda przez ELM: wszystkie warianty wejścia", "ELM", False, None),
-        ("hprobe", "Honda: wejście AF → EF", "KKL", False, None),
-        ("ecuid", "Rozpoznanie ECU: P2E / P2P", "KKL", False, None),
-        ("mem", "Honda: skan pamięci 00–FF", "KKL", False, None),
-        ("hvs", "Honda vs OBD2 (zgodność wartości)", "KKL", True, None),
-        ("haf", "Warianty ramki AF", "KKL", False, None),
-        ("belm", "Benchmark ELM", "ELM", False, "192 ms na zapytanie, multi-PID: nie"),
-        ("bkkl", "Benchmark KKL (OBD2)", "KKL", False, "118 ms na zapytanie"),
-        ("hbench", "Benchmark Hondy", "KKL", False, "przerwa 20 ms bez błędów"),
-        ("hentry", "Analiza wejścia Hondy", "KKL", False, "init 0x33 + AF"),
-        ("sens", "Czujniki własne", "oba", False, "definicje sprawdza karta Czujniki"),
+        ("ident", "Identyfikacja adaptera", "ELM", False),
+        ("echo", "Test kabla (echo K-line)", "KKL", False),
+        ("iso", "Inicjalizacja ISO 9141-2 i odczyt OBD2", "KKL", False),
+        ("mapref", "MAP odniesienia (silnik zgaszony, ok. 2 s)", "oba", "off"),
+        ("tpscal", "Kalibracja przepustnicy (silnik zgaszony)", "oba", "off"),
+        ("pids", "Obsługiwane PID-y + odczyt każdego", "oba", False),
+        ("dtc", "Kody 03/07, MIL, monitory, freeze frame", "oba", False),
+        ("o2", "Sonda O2 B1S1", "oba", True),
+        ("ediag", "Diagnoza ELM (co klon robi z komendami)", "ELM", False),
+        ("helm", "Honda przez ELM: wszystkie warianty wejścia", "ELM", False),
+        ("hprobe", "Honda: wejście AF → EF", "KKL", False),
+        ("ecuid", "Rozpoznanie ECU: P2E / P2P", "KKL", False),
+        ("mem", "Honda: skan pamięci 00–FF", "KKL", False),
+        ("hvs", "Honda vs OBD2 (zgodność wartości)", "KKL", True),
+        ("haf", "Warianty ramki AF", "KKL", False),
+        ("belm", "Benchmark ELM", "ELM", False),
+        ("bkkl", "Benchmark KKL (OBD2)", "KKL", False),
+        ("hbench", "Benchmark Hondy", "KKL", False),
+        ("hentry", "Analiza wejścia Hondy", "KKL", False),
+        ("sens", "Czujniki własne", "oba", False),
     )
+
+    # ---------------------------------------------------------------- 5.15: baza auta (fakty w pliku ustawien)
+    def _adapter_id(self):
+        """Do czego przypisac fakt o adapterze: ELM = adres albo port, KKL = port kabla. Z danych polaczenia (watek testow nie czyta pol okna)."""
+        kind, port, mac, _ = self.conn or ("", "", "", False)
+        return (mac if kind == "ELM" else "") or (str(port).split() or [""])[0]
+
+    def _db_known(self, key):
+        """Wpis bazy, ktory zwalnia z kroku testow, albo None. Wpis bez identyfikatora pasuje do kazdego adaptera tego rodzaju."""
+        d = next((x for x in self.cfg["car_db"].values() if x.get("step") == key), None)
+        if not d:
+            return None
+        if d["ad"] == "ECU" and self.ecu_id and d["id"] and d["id"] != self.ecu_id:
+            return None
+        if d["ad"] in ("ELM", "KKL") and self.be is not None and not (self.conn or (0, 0, 0, False))[3] and d["id"] and d["id"] != self._adapter_id():
+            return None
+        return d
+
+    def _db_put(self, key, topic, kind, val, ad="auto", step="", report=""):
+        """Nowy wynik testu -> baza (z watku testow przez kolejke). Symulator bazy nie zmienia."""
+        if self.sim_var.get() and not getattr(self, "db_from_sim", False):
+            return
+        rid = self.ecu_id if ad == "ECU" else self._adapter_id() if ad in ("ELM", "KKL") else ""
+        self.cfg["car_db"][key] = _db(topic, kind, val, f"{datetime.date.today():%Y-%m-%d}", APP_VER, ad, rid, os.path.basename(report or ""), step)
+        self.save_cfg(); self._db_fill(); self._steps_refresh()
+
+    def _db_step(self, key, summ, report="", engine=None):
+        """Udany krok testow -> wpis bazy."""
+        k = STEP_DB.get(key)
+        if not k or not summ or summ.startswith("pominięto") or key in ("hprobe", "ecuid", "mem") and summ.lower().startswith(("brak", "nierozstrz", "nie ")):      # nieudany
+            return
+        old = self.cfg["car_db"].get(k) or DB_START.get(k) or {}; step = key
+        if key == "mem" and not engine:
+            summ += " (silnik zgaszony; brakuje skanu przy pracującym)"; step = ""
+        self._db_put(k, old.get("topic") or STEP_TOPIC.get(key, key), "WNIOSEK" if key == "ecuid" else "POMIAR", summ, STEP_AD.get(key, "ECU"), step, report)
 
     def _build_tests(self):
         f = self.tabs["Testy"]; self.step_lbl = {}; self.adv_btns = {"ELM": [], "KKL": []}
@@ -553,8 +645,10 @@ class App:
                                       ("■ Stop", self.stop, "TButton")), (6, 4))
         self.redo_known = tk.BooleanVar(value=False)
         ttk.Checkbutton(row, text="także znane testy", variable=self.redo_known, command=self._steps_refresh).pack(side="left", padx=6)
-        line("Osiągi na drodze", (("Hamownia: moc i moment", lambda: self.t_perf("dyno"), "Accent.TButton"),
-                                  ("Przyspieszenie 0–100", lambda: self.t_perf("accel"), "Accent.TButton")))
+        row, _ = line("Osiągi na drodze", (("Moc i moment", lambda: self.t_perf("dyno"), "Accent.TButton"), ("Przyspieszenie 0–100", lambda: self.t_perf("accel"), "TButton"),
+                                           ("Wybieg: opory auta", lambda: self.t_perf("coast"), "TButton")))
+        ttk.Label(row, text="na zewnątrz [°C]", style="Muted.TLabel").pack(side="left", padx=(6, 4))
+        self.amb_var = tk.StringVar(value=str(self.cfg.get("amb_t", ""))); ttk.Entry(row, textvariable=self.amb_var, width=5).pack(side="left")
         row, _ = line("Na postoju", (("Kalibracja: MAP + przepustnica", self.t_tps_cal, "TButton"), ("ELD / alternator", self.t_eld, "TButton"), ("Sondy O2: jałowy + 2500 rpm", self.t_o2_guided, "TButton"),
                                      ("Sonda O2 B1S1", self.t_o2, "TButton")))
         ttk.Label(row, text="czas [s]", style="Muted.TLabel").pack(side="left", padx=(0, 2))
@@ -572,7 +666,7 @@ class App:
         self.steps_lf = lf = ttk.LabelFrame(f, text="Kroki 'Wszystkie testy'", padding=8)
         lf.pack(fill="x", pady=(2, 6))
         nrow = (len(self.TEST_STEPS) + 1) // 2
-        for i, (key, _, _, _, _) in enumerate(self.TEST_STEPS):
+        for i, (key, *_) in enumerate(self.TEST_STEPS):
             lb = tk.Label(lf, text="", bg=BG, fg=FG, font=("Segoe UI", 9), anchor="w", justify="left"); lb._nowrap = True
             lb.grid(row=i % nrow, column=i // nrow, sticky="w", padx=(0, 16), pady=0)
             self.step_lbl[key] = lb
@@ -641,14 +735,15 @@ class App:
     def _test_kind(self):
         return self.be.kind if self.be else self.kind_var.get()
 
-    def _step_plan(self, kind, engine):
+    def _step_plan(self, kind, engine, redo=None):
         """Lista (klucz, nazwa, uruchomic?, powod) dla adaptera i stanu silnika."""
         plan = []
-        for key, name, ad, eng, known in self.TEST_STEPS:
+        for key, name, ad, eng in self.TEST_STEPS:
+            known = self._db_known(key)
             if ad not in ("oba", kind):
                 plan.append((key, name, False, f"tylko {ad}"))
-            elif known and not self.redo_known.get():
-                plan.append((key, name, False, f"znane: {known}"))
+            elif known and not (self.redo_known.get() if redo is None else redo):
+                plan.append((key, name, False, f"znane z {known['date'][8:]}.{known['date'][5:7]}: {known['val']}" if known["date"] else f"znane: {known['val']}"))
             elif eng == "off" and engine is True:
                 plan.append((key, name, False, "tylko przy zgaszonym silniku"))
             elif eng is True and engine is False:
@@ -723,8 +818,9 @@ class App:
             if not mp and not tp:
                 why = "silnik pracuje" if "pominięt" in txt and "silnik pracuje" in txt else "brak wyniku"
                 return f"pominięto ({why})"
-            return " · ".join(x for x in (f"MAP {mp} kPa" if mp else "MAP pominięty",
-                                          f"TPS {tp}" if tp else "TPS pominięty") if x)
+            return " · ".join(x for x in (f"MAP {mp} kPa" if mp else None, f"TPS {tp}" if tp else "TPS pominięty") if x)
+        if key == "mapref":
+            v = find(r"ODNIESIENIE MAP .*?: (\d+) kPa"); return f"MAP {v} kPa" if v else "pominięto (silnik pracuje albo brak odczytu)"
         if key == "belm":
             v = find(r"Najszybszy stabilny scenariusz: .*= (\d+ ms)"); return f"{v}/zapytanie" if v else None
         if key == "helm":
@@ -1036,25 +1132,6 @@ class App:
         self.cfg["b1s2"] = bool(self.b1s2_var.get()); self.save_cfg()
         self.status.configure(text="Sonda B1S2: " + ("częstszy odczyt" if self.cfg["b1s2"] else "zwykły odczyt") + " od następnego startu Live albo Trasy.")
 
-    # Baza danych auta: (temat, rodzaj, dane). POMIAR = z logow, WNIOSEK = z pomiarow i kodu, HIPOTEZA = do testu.
-    CAR_DB = (
-        ("Auto", "", "Civic EJ6 1996, import z Kanady, D16Y7 (bez VTEC), manual 5b, bez ABS, z ELD"),
-        ("OBD2", "POMIAR", "ISO 9141-2, 10400, init 5 baud adres 33, KB 08 08, nagłówek 686AF1, ECU 10; KWP, tryby 09 / 21 / 22 i multi-PID: brak"),
-        ("PID-y", "POMIAR", "0100 = BE 3E B8 10 → 01 03 04 05 06 07 0B 0C 0D 0E 0F 11 13 14 15 1C"),
-        ("ELM327", "POMIAR", "klon v1.5, 192 ms na PID, ATST bez wpływu. Po ramce AF ECU dalej odpowiada na OBD = nie weszło w tryb Hondy"),
-        ("KKL CH340", "POMIAR", "init break, P4 2 ms, cisza 60 ms → 118 ms na PID; cisza 40 ms = 50 % błędów"),
-        ("Protokół Hondy", "POMIAR", "init + 68 6A F5 AF BF B3 B2 C1 DB B3 E9 → 48 6B 10 EF B2; odczyt 20 05 adr ile suma, maks. 16 B w stronie, przerwa 20 ms"),
-        ("ECU", "WNIOSEK", "najpewniej P2E: 0x3C = FF, 0x0A bit 4 = 0, ID 78–7F = 00 96 07 04 04 00 03 00. Rozstrzyga naklejka 37820-…"),
-        ("Zapłon Hondy", "HIPOTEZA", "(raw − 46) / 4; raw 2B (zgaszony silnik) daje −0,75°. Sprawdzi 'Honda vs OBD2'"),
-        ("Przepustnica", "POMIAR", "skala PID 0111: zamknięta ok. 11 %, pełna ok. 93 % (logi 27.12). Kalibracja: Testy, przed uruchomieniem silnika"),
-        ("Przełożenia", "POMIAR", "km/h na 1000 rpm: 7,8 / 14,2 / 22,3 / 29,0 / 37,6"),
-        ("Moc", "WNIOSEK", "3. bieg 1800–3480 rpm: moc z rozpędzania i z MAP zgodne do ok. 10 % (masa 1150 kg, straty 13 %)"),
-        ("Masa", "WNIOSEK", "sedan DX, manual: 1052 kg (2319 lb, dane USA) + 90 kg kierowca = 1150 kg"),
-        ("Opony", "", "185/60 R14: obwód 1,815 m (geometryczny) → przełożenia całkowite na wykresie Biegi"),
-        ("Mieszanka", "POMIAR", "TFT: jałowy +5,9 %, przyspieszanie +7,0 %, stała jazda +9,4 %; kodów brak. Wymiana filtra paliwa zaplanowana"),
-        ("Ładowanie", "POMIAR", "13,8–14,3 V przez całą trasę (HI); LO nie wystąpiło"),
-        ("Wtryskiwacze", "HIPOTEZA", "D16Y7: przyjęte 190 cm³/min (240 dotyczy D16Y8)"),
-    )
     ELM_HELP = ("ATSP3 = ISO 9141-2 (jedyny protokół tego ECU). ATAT: 0 stałe czekanie, 1 adaptacyjne, 2 krótsze. ATST hh = maks. czekanie hh × 4 ms. "
                 "ATSH = nagłówek, ATTA = adres testera, ATSI = osobna inicjalizacja, ATBI = bez inicjalizacji, ATPC = zamknij sesję.")
     KKL_HELP = "Inicjalizacja 'break' działa z CH340. 'Bajty 0x00' tylko dla kabli, które nie obsługują break."
@@ -1076,107 +1153,192 @@ class App:
         self.root.bind_all("<MouseWheel>", wheel, add="+")
         return inner
 
+    # 5.15: grupy ustawien. Pole: (klucz, nazwa, do czego sluzy i skad wartosc, rodzaj). Rodzaj: None = pole tekstowe,
+    # krotka = lista, "check" = przelacznik, "ecu" / "engine" = lista z opisami, "file" = plik CSV.
+    SETTINGS = (
+        ("Auto", "Dane do mocy, oporów i przeliczeń.", (
+            ("engine", "Silnik", "Tabela napełniania (VE) i moc katalogowa.", "engine"),
+            ("ecu_profile", "Komputer silnika (ECU)", "Mapa adresów protokołu Hondy. „auto” bierze wynik testu „Rozpoznaj ECU”, bez niego P2E.", "ecu"),
+            ("car_mass", "Masa z kierowcą [kg]", "Wchodzi wprost do mocy: 40 kg to ok. 3 %. WNIOSEK z danych USA (1052 kg) + 90 kg kierowca.", None),
+            ("tyre", "Opony", "Obwód koła do przełożeń całkowitych. 185/60R14 = 1,815 m.", TYRES),
+            ("car_cda", "Opór powietrza Cd·A [m²]", "Opory przy pomiarze mocy. HIPOTEZA, dopóki nie zmierzy go test „Wybieg”.", None),
+            ("car_crr", "Opór toczenia Crr", "Opory przy pomiarze mocy. HIPOTEZA, dopóki nie zmierzy go test „Wybieg”.", None),
+            ("drive_loss", "Straty napędu [%]", "Różnica między mocą silnika i mocą na kołach. HIPOTEZA: zwykle 11–15 %.", None),
+            ("tps_min", "Przepustnica zamknięta [%]", "Odczyt PID 0111 przy puszczonym gazie. POMIAR 28.12; zapisuje go kalibracja w Testach.", None),
+            ("tps_max", "Przepustnica pełna [%]", "Odczyt PID 0111 przy gazie w podłodze. POMIAR 28.12; zapisuje go kalibracja w Testach.", None),
+            ("map_ref", "MAP odniesienia [kPa]", "Ciśnienie atmosferyczne z ostatniego odczytu przy zgaszonym silniku. Bez odczytu 101,3.", None))),
+        ("Adaptery", "Zmieniaj tylko wtedy, gdy adapter nie łączy się albo gubi odpowiedzi.", (
+            ("elm_baud", "ELM: prędkość portu [baud]", "Dla ELM na USB. Bluetooth jej nie używa.", BAUDS),
+            ("elm_proto", "ELM: protokół ATSP", "3 = ISO 9141-2, jedyny protokół tego ECU. POMIAR.", None),
+            ("elm_extra", "ELM: komendy po starcie", "Rozdziel średnikiem. ATAT0;ATST16 działa tak jak w Car Scannerze. POMIAR.", None),
+            ("elm_rc", "ELM: liczba odpowiedzi w zapytaniu (010C1)", "Skraca czekanie na koniec odpowiedzi. POMIAR.", "check"),
+            ("preset_delay_ms", "ELM: odstęp między komendami presetu [ms]", "Dotyczy tylko karty Terminal.", None),
+            ("p4_ms", "KKL: odstęp między bajtami P4 [ms]", "2 ms działa bez błędów. POMIAR 27.12.", None),
+            ("gap_ms", "KKL: cisza kończąca odpowiedź [ms]", "60 ms działa, 40 ms daje połowę błędów. POMIAR 27.12.", None),
+            ("init_method", "KKL: sposób inicjalizacji", "„break” działa z CH340. „bytes” tylko dla kabli bez obsługi break.", ("break", "bytes")),
+            ("kkl_len_end", "KKL: koniec ramki po długości", "Szybszy odczyt; włącz po udanym „Test P3”. HIPOTEZA.", "check"),
+            ("kkl_p3_ms", "KKL: przerwa P3 przy końcu po długości [ms]", "Używana tylko z opcją powyżej. HIPOTEZA: 55 ms.", None),
+            ("sniff_port", "Port do podsłuchu", "Drugi kabel KKL przy teście z rozgałęźnikiem.", None),
+            ("bridge_port", "Port mostu Wi-Fi", "Numer portu dla Car Scannera, zwykle 35000.", None))),
+        ("Trasa i Live", "Co czytać i jak często wybierasz profilem w kartach Trasa i Live.", (
+            ("alt_hi", "Ładowanie HI od [V]", "Od tego napięcia alternator ładuje normalnie. POMIAR: 13,5–14,3 V.", None),
+            ("alt_lo", "Ładowanie LO poniżej [V]", "Tryb oszczędny alternatora (ELD).", None))),
+        ("Moc i spalanie", "Szacunki liczone z MAP, obrotów i temperatury powietrza.", (
+            ("inj_ccmin", "Wtryskiwacze [cm³/min]", "Do wypełnienia wtrysku (IDC). HIPOTEZA: 190 dla D16Y7.", None),
+            ("ve_scale", "Skala napełniania VE ×", "Mnoży moc z MAP i spalanie. Program zaproponuje wartość po parze przejazdów z oceną A.", None),
+            ("fuel_corr", "Korekta spalania ×", "Litry z dystrybutora ÷ litry z programu. Ustaw po tankowaniu.", None),
+            ("amb_t", "Temperatura na zewnątrz [°C]", "Do mocy skorygowanej SAE J1349. Puste pole = bez korekty.", None))),
+        ("Alarmy", "Ostrzeżenia w Live i Trasie. Nowy kod i kontrolka silnika są zgłaszane zawsze.", (
+            ("al_ect", "Ciecz powyżej [°C]", "Normalnie 78–83 °C. POMIAR 28.12.", None),
+            ("al_volt", "Napięcie przy pracy poniżej [V]", "Normalnie 13,5–14,3 V. POMIAR.", None),
+            ("al_tft", "Korekta paliwa (TFT) poza ± [%]", "Normalnie +6…+10 %. POMIAR.", None),
+            ("al_sound", "Dźwięk alarmu", "Sygnał Windows przy każdym nowym alarmie.", "check"))),
+        ("Baza auta", "Ustalenia z testów. „Wszystkie testy” pomija to, co już jest w bazie.", ()),
+        ("Zaawansowane", "Protokół Hondy i symulator.", (
+            ("honda_pause_ms", "Honda: przerwa między blokami [ms]", "20 ms działa bez błędów. POMIAR 27.12.", None),
+            ("honda_blocks", "Honda: bloki Live (adres:ile)", "Najwyżej 16 bajtów w jednym bloku. POMIAR.", None),
+            ("honda_slow_blocks", "Honda: bloki co 4. cykl", "Wartości wolne, np. temperatury.", None),
+            ("honda_raw", "Honda: surowe bajty do CSV", "Adresy szesnastkowo, po przecinku.", None),
+            ("honda_ign_off", "Zapłon Hondy: przesunięcie", "Wzór (bajt − przesunięcie) ÷ dzielnik. HIPOTEZA; sprawdza „Honda vs OBD2”.", None),
+            ("honda_ign_div", "Zapłon Hondy: dzielnik", "Jak wyżej. HIPOTEZA.", None),
+            ("honda_iacv", "Zawór biegu jałowego (IACV): adres", "28 = wyjście, 29 = wartość zadana. HIPOTEZA.", ("28", "29")),
+            ("honda_fast", "Szybkie wejście w tryb Hondy", "Włącza się samo, gdy potwierdzi je test „Warianty ramki AF”.", "check"),
+            ("sim_warm", "Symulator: rozgrzany silnik", "Bez tego silnik startuje zimny i dochodzi do 80 °C po 7 minutach.", "check"),
+            ("sim_fault", "Symulator: symuluj błąd", "Kontrolka silnika i kod P0133 od następnego połączenia.", "check"),
+            ("sim_engine_off_s", "Symulator: silnik zgaszony przez [s]", "Do ćwiczenia kalibracji i startu Dojazdu bez auta.", None),
+            ("sim_log", "Symulator: odtwórz log CSV", "Dane z tego pliku zamiast jazdy. Puste pole = zwykła symulacja.", "file"))),
+    )
+    ECU_OPTS = ("auto (rozpoznaj)", "P2E (bez VTEC)", "P2P (VTEC)")
+
     def _build_settings(self):
-        f = self._scroll_frame(self.tabs["Ustawienia"]); self.set_vars = {}
-        cols = ttk.Frame(f); cols.pack(fill="x")
-        def block(parent, title, rows):
-            lf = ttk.LabelFrame(parent, text=title, padding=10); lf.pack(side="left", fill="both", expand=True, padx=(0, 8))
-            for i, (k, lab, *opts) in enumerate(rows):
-                ttk.Label(lf, text=lab).grid(row=i, column=0, sticky="w", pady=2)
-                x = self.cfg.get(k, DEFAULT_CFG[k])
-                v = tk.StringVar(value=f"{x:g}" if isinstance(x, float) else str(x)); self.set_vars[k] = v
-                if opts:                                   # lista standardowych wartosci
-                    vals = list(opts[0]) + ([v.get()] if v.get() not in opts[0] else [])
-                    ttk.Combobox(lf, textvariable=v, values=vals, width=12, state="readonly").grid(row=i, column=1, sticky="w", padx=8)
-                else:
-                    ttk.Entry(lf, textvariable=v, width=14).grid(row=i, column=1, sticky="w", padx=8)
-            return lf, len(rows)
-        e, n = block(cols, "ELM327", (("elm_baud", "Baud (USB)", BAUDS), ("elm_proto", "Protokół ATSP"), ("elm_extra", "Komendy po init (;)"), ("preset_delay_ms", "Odstęp presetów [ms]")))
-        self.rc_var = tk.BooleanVar(value=self.cfg["elm_rc"])
-        ttk.Checkbutton(e, text="liczba odpowiedzi w zapytaniu (010C1)", variable=self.rc_var).grid(row=n, column=0, columnspan=2, sticky="w")
-        k, n = block(cols, "Kabel KKL", (("p4_ms", "Między bajtami P4 [ms]"), ("gap_ms", "Cisza końca odpowiedzi [ms]"), ("kkl_p3_ms", "P3 przy końcu po długości [ms]"),
-                                         ("sniff_port", "Port do podsłuchu"), ("bridge_port", "Port mostu Wi-Fi")))
-        self.lenend_var = tk.BooleanVar(value=bool(self.cfg.get("kkl_len_end", False)))
-        ttk.Checkbutton(k, text="koniec ramki po długości (test P3)", variable=self.lenend_var).grid(row=n + 1, column=0, columnspan=2, sticky="w")
-        self.init_var = tk.StringVar(value=self.cfg["init_method"]); r = ttk.Frame(k); r.grid(row=n, column=0, columnspan=2, sticky="w")
-        ttk.Label(r, text="Inicjalizacja").pack(side="left", padx=(0, 6))
-        ttk.Radiobutton(r, text="break", variable=self.init_var, value="break").pack(side="left")
-        ttk.Radiobutton(r, text="bajty 0x00", variable=self.init_var, value="bytes").pack(side="left", padx=6)
-        block(cols, "Protokół Hondy (KKL)", (("honda_pause_ms", "Przerwa [ms]"), ("honda_blocks", "Bloki Live (adres:ile)"), ("honda_slow_blocks", "Bloki co 4. cykl"),
-                                             ("honda_raw", "Surowe bajty do CSV")))
-        cols2 = ttk.Frame(f); cols2.pack(fill="x", pady=(8, 0))
-        block(cols2, "Silnik (spalanie, IDC, moc z MAP)", (("inj_ccmin", "Wtryskiwacze [cm³/min]"), ("fuel_corr", "Korekta spalania ×"), ("ve_scale", "Skala VE ×")))
-        block(cols2, "Auto (hamownia drogowa)", (("car_mass", "Masa z kierowcą [kg]"), ("car_cda", "Opór Cd·A [m²]"), ("drive_loss", "Straty napędu [%]"),
-                                                 ("tyre", "Opony", TYRES)))
-        block(cols2, "Kalibracja (silnik zgaszony)", (("tps_min", "Przepustnica zamknięta [% PID 0111]"), ("tps_max", "Przepustnica pełna [% PID 0111]"),
-                                                     ("map_ref", "MAP odniesienia [kPa]"), ("sim_engine_off_s", "Symulator: silnik zgaszony [s]")))
-        cols3 = ttk.Frame(f); cols3.pack(fill="x", pady=(8, 0))
-        a_, n = block(cols3, "Alarmy w Live", (("al_ect", "Temperatura cieczy powyżej [°C]"), ("al_volt", "Napięcie przy pracy poniżej [V]"), ("al_tft", "Korekta paliwa (TFT) poza ± [%]")))
-        self.al_snd = tk.BooleanVar(value=bool(self.cfg.get("al_sound", True)))
-        ttk.Checkbutton(a_, text="dźwięk alarmu (także przy nowym kodzie i kontrolce silnika)", variable=self.al_snd).grid(row=n, column=0, columnspan=2, sticky="w")
-        self._build_variants(f)
-        ttk.Button(f, text="Zapisz ustawienia", style="Accent.TButton", command=self.save_settings).pack(anchor="w", pady=10)
-        def table(title, rows):
-            lf = ttk.LabelFrame(f, text=title, padding=10); lf.pack(fill="x", pady=(0, 8))
-            for i, r in enumerate(rows):
-                for j, x in enumerate(r):
-                    lb = ttk.Label(lf, text=x, font=("Segoe UI Semibold", 9) if j == 0 else ("Segoe UI", 9), style="TLabel" if j == 0 else "Muted.TLabel", justify="left")
-                    lb.grid(row=i, column=j, sticky="nw", padx=(0, 12), pady=1)
-                    if j == len(r) - 1:
-                        lb._wrap = True
-                    else:
-                        lb._nowrap = True
-            return lf
-        lf = table("Baza danych auta", self.CAR_DB)
-        ttk.Button(lf, text="Kopiuj bazę i ustawienia", command=self.copy_db).grid(row=len(self.CAR_DB), column=0, columnspan=2, sticky="w", pady=(8, 0))
-        table("Wzory wartości szacunkowych", P.FORMULAS)
-        table("Komendy i adaptery", (("ELM327", self.ELM_HELP), ("KKL", self.KKL_HELP), ("Bluetooth", B.MAC_HELP)))
+        tab = self.tabs["Ustawienia"]; self.set_vars = {}; self.set_pages = {}; self.set_page = tk.StringVar(value="Auto")
+        nav = ttk.Frame(tab); nav.pack(side="left", fill="y", padx=(0, 14))
+        for name, *_ in self.SETTINGS:
+            ttk.Radiobutton(nav, text=name, value=name, variable=self.set_page, style="Nav.TRadiobutton", command=self._set_show, width=16).pack(fill="x", pady=1)
+        ttk.Button(nav, text="Zapisz ustawienia", style="Accent.TButton", command=self.save_settings).pack(fill="x", pady=(16, 0))
+        self.eng_opts = {v["label"]: k for k, v in P.ENGINES.items()}
+        for name, intro, rows in self.SETTINGS:
+            page = ttk.Frame(tab); self.set_pages[name] = page
+            head = ttk.Frame(page); head.pack(fill="x", pady=(0, 8))
+            ttk.Label(head, text=name, font=("Segoe UI Semibold", 16)).pack(anchor="w")
+            lb = ttk.Label(head, text=intro, style="Muted.TLabel"); lb._wrap = True; lb.pack(anchor="w")
+            if name == "Baza auta":
+                self._build_db(page); continue
+            box = ttk.Frame(page); box.pack(fill="both", expand=True); f = self._scroll_frame(box)
+            for row in rows:
+                self._set_row(f, *row)
+            if name == "Trasa i Live":
+                r = ttk.Frame(f); r.pack(anchor="w", pady=8)
+                ttk.Button(r, text="Ustawienia Dojazdu…", command=self.commute_settings).pack(side="left")
+                ttk.Button(r, text="Edytuj profile odczytu…", command=self.profile_edit).pack(side="left", padx=8)
+        self._set_show()
+
+    def _set_row(self, parent, key, name, hint, kind):
+        """Jedno pole: nazwa i opis po lewej, wartosc po prawej."""
+        c = ttk.Frame(parent, style="Card.TFrame", padding=(14, 9)); c.pack(fill="x", pady=(0, 4), padx=(0, 8)); c.columnconfigure(0, weight=1)
+        ttk.Label(c, text=name, style="Card.TLabel").grid(row=0, column=0, sticky="w")
+        lb = ttk.Label(c, text=hint, style="CardMuted.TLabel", wraplength=560, justify="left"); lb.grid(row=1, column=0, sticky="w"); x = self.cfg.get(key, DEFAULT_CFG[key])
+        if kind == "check":
+            v = tk.BooleanVar(value=bool(x)); w = ttk.Checkbutton(c, text="włączone", variable=v, style="Card.TCheckbutton")
+        elif kind == "engine":
+            v = self.eng_var = tk.StringVar(value=P.ENGINES[P.ENGINE]["label"]); w = ttk.Combobox(c, textvariable=v, values=list(self.eng_opts), width=36, state="readonly")
+        elif kind == "ecu":
+            v = self.ecu_var = tk.StringVar(value=next((o for o in self.ECU_OPTS if o.upper().startswith(str(x).upper())), self.ECU_OPTS[0]))
+            w = ttk.Combobox(c, textvariable=v, values=self.ECU_OPTS, width=18, state="readonly")
+            self.ecu_det_lbl = ttk.Label(c, text=self._ecu_det_txt(), style="CardMuted.TLabel"); self.ecu_det_lbl.grid(row=0, column=1, rowspan=2, sticky="e", padx=10)
+        else:
+            v = tk.StringVar(value=f"{x:g}" if isinstance(x, float) else str(x))
+            if isinstance(kind, tuple):
+                w = ttk.Combobox(c, textvariable=v, values=list(kind) + ([v.get()] if v.get() not in kind else []), width=12, state="readonly")
+            else:
+                w = ttk.Entry(c, textvariable=v, width=30 if kind == "file" or key in ("elm_extra", "honda_blocks", "honda_slow_blocks", "honda_raw") else 12)
+            if kind == "file":
+                ttk.Button(c, text="Wybierz…", command=lambda: v.set(filedialog.askopenfilename(initialdir=LOG_DIR, filetypes=[("CSV", "*.csv")]) or v.get())).grid(row=0, column=1, rowspan=2, padx=8)
+        w.grid(row=0, column=2, rowspan=2, sticky="e", padx=(12, 0)); self.set_vars[key] = v
+
+    def _set_show(self):
+        for n, p in self.set_pages.items():
+            p.pack_forget()
+        self.set_pages[self.set_page.get()].pack(side="left", fill="both", expand=True)
+
+    # ---------------------------------------------------------------- baza auta: lista, usuwanie, przywracanie
+    def _build_db(self, page):
+        bar = ttk.Frame(page); bar.pack(side="bottom", fill="x", pady=(8, 0))
+        for txt, fn, st in (("Usuń wpis", self._db_del, "TButton"), ("Wyczyść bazę", self._db_clear, "Danger.TButton"), ("Przywróć startową", self._db_reset, "TButton"),
+                            ("Przełożenia z otwartego logu", self._db_gears, "TButton"), ("Kopiuj bazę i ustawienia", self.copy_db, "TButton")):
+            ttk.Button(bar, text=txt, command=fn, style=st).pack(side="left", padx=(0, 6))
+        self.db_lbl = ttk.Label(page, text="Kliknij wpis, żeby zobaczyć całość.", style="Muted.TLabel", justify="left"); self.db_lbl._wrap = True
+        self.db_lbl.pack(side="bottom", fill="x", pady=(8, 0))
+        fr = ttk.Frame(page); fr.pack(fill="both", expand=True)
+        t = self.db_tree = ttk.Treeview(fr, columns=("kind", "val", "date"), selectmode="browse")
+        for c, n, w, s in (("#0", "Temat", 180, False), ("kind", "Rodzaj", 90, False), ("val", "Ustalenie", 460, True), ("date", "Data", 90, False)):
+            t.heading(c, text=n, anchor="w"); t.column(c, width=w, stretch=s, anchor="w")
+        sb = ttk.Scrollbar(fr, orient="vertical", command=t.yview); t.configure(yscrollcommand=sb.set)
+        t.pack(side="left", fill="both", expand=True); sb.pack(side="left", fill="y")
+        t.bind("<<TreeviewSelect>>", lambda e: self._db_show()); self._db_fill()
+
+    def _db_fill(self):
+        t = self.db_tree
+        if t is None:
+            return
+        t.delete(*t.get_children())
+        for k, d in self.cfg["car_db"].items():
+            t.insert("", "end", iid=k, text=d["topic"], values=(d["kind"], d["val"], d["date"]))
+
+    def _db_show(self):
+        s = self.db_tree.selection(); d = self.cfg["car_db"].get(s[0]) if s else None
+        if d:
+            who = {"ECU": "komputera silnika", "ELM": "adaptera ELM327", "KKL": "kabla KKL"}.get(d["ad"], "auta")
+            self.db_lbl.configure(text=f"{d['topic']}: {d['val']}\nDotyczy {who}" + (f" ({d['id']})" if d["id"] else "") + (f" · wersja programu {d['ver']}" if d["ver"] else "")
+                                  + (f" · raport {d['report']}" if d["report"] else "") + (" · „Wszystkie testy” pomija ten krok" if d["step"] else ""))
+
+    def _db_changed(self, txt):
+        self.save_cfg(); self._db_fill(); self._steps_refresh(); self.db_lbl.configure(text=txt)
+
+    def _db_del(self):
+        s = self.db_tree.selection()
+        if not s:
+            messagebox.showinfo("Baza auta", "Nie wybrano wpisu. Kliknij go na liście."); return
+        d = self.cfg["car_db"].pop(s[0], None); self._db_changed(f"Usunięto: {d['topic']}." + (" Ten krok wróci do „Wszystkich testów”." if d["step"] else ""))
+
+    def _db_clear(self):
+        if messagebox.askyesno("Baza auta", "Usunąć wszystkie wpisy?\n\n„Wszystkie testy” wykonają potem każdy krok od nowa. Ustawienia (masa, przepustnica, przełożenia) zostają."):
+            self.cfg["car_db"] = {}; self._db_changed("Baza jest pusta.")
+
+    def _db_reset(self):
+        if messagebox.askyesno("Baza auta", "Przywrócić wartości startowe programu?\n\nWyniki Twoich testów zapisane w bazie zostaną zastąpione. Raporty w folderze logs zostają."):
+            self.cfg["car_db"] = json.loads(json.dumps(DB_START)); self._db_changed("Przywrócono wartości startowe.")
+
+    def _db_gears(self):
+        """Przelozenia z logu otwartego w karcie Logi - zapis dopiero po zgodzie."""
+        if not self.log:
+            messagebox.showinfo("Przełożenia", "Nie otwarto logu.\n\nOtwórz go w karcie Logi i wróć tutaj."); return
+        r = P.gears_from_log(self.log); c = lambda x: f"{x:.1f}".replace(".", ",")
+        if not r:
+            messagebox.showinfo("Przełożenia", "W tym logu jest za mało równej jazdy na jednym biegu (potrzeba co najmniej 15 odczytów prędkości przy stałych obrotach)."); return
+        new = [r[i][0] if i in r else P.GEARS[i - 1] for i in range(1, 6)]
+        if not all(a < b for a, b in zip(new, new[1:])):
+            messagebox.showinfo("Przełożenia", "Wynik jest niespójny, więc nic nie zmieniono."); return
+        if messagebox.askyesno("Przełożenia", "km/h na 1000 rpm, z tego logu:\n\n" + "\n".join(f"{i}. bieg: {c(P.GEARS[i - 1])} → " + (f"{c(r[i][0])}  ({r[i][1]} odczytów)" if i in r else "bez zmian") for i in range(1, 6)) + "\n\nZapisać?"):
+            self.cfg["gears"] = new; self._configure_all()
+            self.cfg["car_db"]["gears"] = _db("Przełożenia", "POMIAR", "km/h na 1000 rpm: " + " / ".join(c(x) for x in new), f"{datetime.date.today():%Y-%m-%d}", APP_VER, "auto", "", os.path.basename(self.log_path))
+            self._db_changed("Zapisano przełożenia.")
 
     def _db_text(self):
         keys = ("ecu_profile", "ecu_detected", "engine", "honda_ign_off", "honda_ign_div", "honda_iacv", "honda_fast", "honda_blocks", "honda_slow_blocks", "honda_pause_ms", "p4_ms",
-                "gap_ms", "elm_extra", "inj_ccmin", "fuel_corr", "ve_scale", "car_mass", "car_cda", "drive_loss", "tyre", "tps_min", "tps_max", "map_ref", "alt_hi", "alt_lo")
-        return (f"Honda EJ6 tester {APP_VER} – baza danych auta\n" + "\n".join(f"- {a}{f' [{b}]' if b else ''}: {c}" for a, b, c in self.CAR_DB)
+                "gap_ms", "elm_extra", "inj_ccmin", "fuel_corr", "ve_scale", "car_mass", "car_cda", "car_crr", "drive_loss", "tyre", "gears", "tps_min", "tps_max", "map_ref", "alt_hi", "alt_lo")
+        return (f"Honda EJ6 tester {APP_VER} – baza danych auta\n" + "\n".join(f"- {d['topic']}{f' [{d_k}]' if (d_k := d['kind']) else ''}: {d['val']}"
+                + (f" ({d['date']}, wersja {d['ver']}{', ' + d['report'] if d['report'] else ''})" if d["date"] else "") for d in self.cfg["car_db"].values())
                 + "\nUstawienia: " + ", ".join(f"{k}={self.cfg.get(k)}" for k in keys) + "\n")
 
     def copy_db(self):
         self.root.clipboard_clear(); self.root.clipboard_append(self._db_text()); self.status.configure(text="skopiowano bazę danych auta i ustawienia")
-
-    # ================================================================ warianty (rzeczy niepotwierdzone w aucie)
-    ECU_OPTS = ("auto (rozpoznaj)", "P2E (bez VTEC)", "P2P (VTEC)")
-    VAR_HELP = ("ECU auto = wynik testu 'Rozpoznaj ECU', bez niego P2E. Silnik zmienia tabelę VE i dane katalogowe. "
-                "Zapłon: wartości z testu 'Honda vs OBD2'. Szybkie wejście włącza się samo, gdy test 'Warianty ramki AF' je potwierdzi.")
 
     def _ecu_det_txt(self):
         d = self.cfg.get("ecu_detected")
         if str(self.cfg.get("ecu_profile", "auto")) != "auto":
             return "wybrane ręcznie"
         return f"rozpoznane: {d}" if d else "przyjęte: P2E"
-
-    def _build_variants(self, f):
-        lf = ttk.LabelFrame(f, text="Do potwierdzenia w aucie", padding=10); lf.pack(fill="x", pady=(8, 0))
-        def lab(r, c, t):
-            ttk.Label(lf, text=t).grid(row=r, column=c, sticky="w", padx=(0 if c == 0 else 16, 6), pady=3)
-        def combo(r, c, values, cur, w):
-            v = tk.StringVar(value=cur); ttk.Combobox(lf, textvariable=v, values=values, width=w, state="readonly").grid(row=r, column=c, sticky="w")
-            return v
-        cur = str(self.cfg.get("ecu_profile", "auto")).upper()
-        lab(0, 0, "ECU"); self.ecu_var = combo(0, 1, self.ECU_OPTS, next((o for o in self.ECU_OPTS if o.upper().startswith(cur)), self.ECU_OPTS[0]), 18)
-        self.ecu_det_lbl = ttk.Label(lf, text=self._ecu_det_txt(), style="Muted.TLabel"); self.ecu_det_lbl._nowrap = True
-        self.ecu_det_lbl.grid(row=0, column=2, columnspan=2, sticky="w", padx=(16, 0))
-        self.eng_opts = {v["label"]: k for k, v in P.ENGINES.items()}
-        lab(1, 0, "Silnik"); self.eng_var = combo(1, 1, list(self.eng_opts), P.ENGINES[P.ENGINE]["label"], 40)
-        lab(2, 0, "Zapłon Hondy: przesunięcie / dzielnik"); box = ttk.Frame(lf); box.grid(row=2, column=1, sticky="w")
-        lab(2, 2, "IACV: adres"); self.iacv_var = combo(2, 3, ("28", "29"), str(self.cfg.get("honda_iacv", "28")), 9)
-        lab(3, 0, "Ładowanie: HI od / LO do [V]"); box2 = ttk.Frame(lf); box2.grid(row=3, column=1, sticky="w")
-        for bx, keys in ((box, ("honda_ign_off", "honda_ign_div")), (box2, ("alt_hi", "alt_lo"))):
-            for key in keys:
-                v = tk.StringVar(value=str(self.cfg.get(key, DEFAULT_CFG[key]))); self.set_vars[key] = v
-                ttk.Entry(bx, textvariable=v, width=7).pack(side="left", padx=(0, 6))
-        self.fast_var2 = tk.BooleanVar(value=bool(self.cfg.get("honda_fast", False)))
-        ttk.Checkbutton(lf, text="Szybkie wejście Hondy (AF bez 5 baud)", variable=self.fast_var2).grid(
-            row=3, column=2, columnspan=2, sticky="w", padx=(16, 0))
-        ttk.Label(lf, text=self.VAR_HELP, style="Muted.TLabel", wraplength=900, justify="left").grid(
-            row=5, column=0, columnspan=4, sticky="w", pady=(6, 0))
 
     def _save_variants(self):
         """Zwraca komunikat bledu albo ''."""
@@ -1187,7 +1349,7 @@ class App:
             if sb:
                 K.parse_blocks(sb)
         except ValueError as ex:
-            self._plain(ex, "warianty"); return "Nie zapisano: w sekcji „Do potwierdzenia w aucie” jest niepoprawna wartość. Wpisz liczby, np. 13,75."
+            self._plain(ex, "warianty"); return "Nie zapisano: w ustawieniach zapłonu Hondy, bloków albo ładowania jest niepoprawna wartość. Wpisz liczby, np. 13,75."
         if not 0.5 <= idv <= 20:
             return "Zapłon Hondy: dzielnik 0,5–20."
         if not 12.0 <= lo < hi <= 15.0:
@@ -1197,7 +1359,7 @@ class App:
             self.set_vars["inj_ccmin"].set(f"{P.ENGINES[eng]['inj']:g}")     # nieruszona wartosc domyslna -> domyslna nowego silnika
         self.cfg.update({"honda_ign_off": io, "honda_ign_div": idv, "alt_hi": hi, "alt_lo": lo, "honda_slow_blocks": sb,
                          "ecu_profile": self.ecu_var.get().split()[0], "engine": eng,
-                         "honda_iacv": self.iacv_var.get(), "honda_fast": bool(self.fast_var2.get()),
+                         "honda_iacv": self.set_vars["honda_iacv"].get(), "honda_fast": bool(self.set_vars["honda_fast"].get()),
                          "sniff_port": self.set_vars["sniff_port"].get().strip()})
         return ""
 
@@ -1218,6 +1380,8 @@ class App:
 
     def test_out(self, s):
         self._log(s); self.q.put(("test", s))
+        if self._cap is not None:
+            self._cap.append(s)
 
     def _tag(self, s):
         st = s.strip()
@@ -1266,7 +1430,12 @@ class App:
                     for k in ("tps_min", "tps_max"):
                         if k in getattr(self, "set_vars", {}):
                             self.set_vars[k].set(f"{self.cfg[k]:g}")
+                    self._db_put("tps", "Przepustnica", "POMIAR", f"zamknięta {s[0]:g} %, pełna {s[1]:g} %".replace(".", ",") + " (skala PID 0111). Powtórz po wymianie czujnika", "ECU", "tpscal")
                     self.status.configure(text=f"przepustnica: zamknięta {s[0]:g} %, pełna {s[1]:g} % - zapisane"); continue
+                if tgt == "dbstep":                       # 5.15: wynik testu -> baza auta
+                    self._db_step(*s); continue
+                if tgt == "dbput":
+                    self._db_put(*s); continue
                 if tgt == "open":                         # folder z wykresami
                     try:
                         os.startfile(s)                   # Windows
@@ -1283,7 +1452,7 @@ class App:
                 if tgt == "senscat":
                     self._sens_refresh(); continue
                 if tgt == "fast":
-                    self.fast_var2.set(bool(s)); continue
+                    self.set_vars["honda_fast"].set(bool(s)); continue
                 if tgt == "btscan":                       # wynik skanu Bluetooth
                     self._bt_scan_done(s); continue
                 if tgt == "ask":                          # okno kroku testu (watek czeka na odpowiedz)
@@ -1364,7 +1533,7 @@ class App:
         messagebox.showerror(title, msg)
 
     def _on_connected(self, be, kind, port, mac, sim):
-        self._connecting = False; self.conn_btn.state(["!disabled"]); self.be = be
+        self._connecting = False; self.conn_btn.state(["!disabled"]); self.be = be; self.ecu_id = ""
         self.cfg.update({"kind": kind, "port": port, "mac": mac, "sim": sim})
         if mac and not sim:                               # MAC na liscie wyboru
             self.cfg["macs"] = list(dict.fromkeys([mac] + self.cfg.get("macs", [])))[:20]
@@ -1465,10 +1634,12 @@ class App:
             self._busy(); return False
         if out:
             self.be.set_out(out)
-        self.stop_evt.clear(); self.task = name
+        self.stop_evt.clear(); self.task = name; self._cap = [] if name in TASK_STEP else None
         def wrap():
             try:
                 fn()
+                if self._cap and not self.stop_evt.is_set():       # 5.15: udany pojedynczy test tez aktualizuje baze auta
+                    key = TASK_STEP[name]; self.q.put(("dbstep", (key, self._step_summary(key, list(self._cap)), "", self._cap_run)))
             except K.Aborted:                             # Stop w trakcie czekania
                 (out or self.term_out)("--- przerwano (Stop) ---")
             except OSError as ex:                         # zerwane polaczenie - czytelny komunikat
@@ -1620,17 +1791,20 @@ class App:
         ask = lambda msg, optional=False, idle=None: self._ask_worker(msg, optional, idle, title="Test prowadzony")
         self._run(lambda: fn(ask), self.test_out, name="test prowadzony")
 
-    def _tps_cal_job(self, be, out, stop):
-        """Kalibracja przy zgaszonym silniku: odczyt referencyjny MAP (cisnienie atmosferyczne sesji), potem przepustnica.
-        Komunikat 'wcisnij / pusc pedal' w polu Wyniki i na pasku stanu."""
+    def _mapref_job(self, be, out, stop):
+        """Odczyt referencyjny MAP przy zgaszonym silniku = cisnienie atmosferyczne sesji (ok. 2 s, bez pedalu)."""
         m = E.map_reference(be, out, stop, volt=lambda u: self.q.put(("prevolt", u)))
         if m:
             self.q.put(("mapref", m))
+    def _tps_cal_job(self, be, out, stop, with_map=True):
+        """Kalibracja przepustnicy przy zgaszonym silniku, z przycisku razem z odczytem MAP."""
+        if with_map:
+            self._mapref_job(be, out, stop)
         r = E.tps_calibrate(be, out, stop, lambda s: self.q.put(("status", s or "kalibracja zakończona")))
         if r:
             self.q.put(("tpscal", r))
         else:
-            out(f"  (kalibracja bez zmian: {self.cfg.get('tps_min', 11):g}–{self.cfg.get('tps_max', 93):g} %)")
+            out(f"  (kalibracja bez zmian: {self.cfg.get('tps_min', 11):g}–{self.cfg.get('tps_max', 92.2):g} %)")
         return r
 
     def t_tps_cal(self):
@@ -1739,11 +1913,26 @@ class App:
             self._run(lambda: E.honda_via_elm(self.be, self.test_out, self.stop_evt.is_set), self.test_out, name="Honda przez ELM")
 
     # ================================================================ osiagi: hamownia drogowa i przyspieszenie
+    PERF_NAME = {"dyno": "Moc i moment", "accel": "Przyspieszenie", "coast": "Wybieg: opory auta"}
+
+    def _amb(self):
+        """Temperatura na zewnatrz [C] z pola albo None (bez korekty SAE)."""
+        try:
+            return min(max(float(str(self.cfg.get("amb_t", "")).replace(",", ".")), -40.0), 50.0)
+        except ValueError:
+            return None
+
     def t_perf(self, mode):
         if not self.be:
             messagebox.showinfo("Brak połączenia", self.NOT_CONN); return
         if self._busy():
             return
+        a = self.amb_var.get().strip().replace(",", ".")
+        try:
+            a = f"{float(a):g}" if a else ""
+        except ValueError:
+            messagebox.showinfo("Temperatura", "Wpisz temperaturę na zewnątrz jako liczbę, np. 5, albo zostaw puste pole."); return
+        self.cfg["amb_t"] = a; self.set_vars["amb_t"].set(a); self.save_cfg()
         self._perf_window(mode, live=True)
         sim = self.sim_var.get()
         def job():
@@ -1753,113 +1942,196 @@ class App:
                                          lambda st, v, r: setattr(self, "perf", (mode, st, v, list(r))))
             finally:
                 K.SIM_DRIVE = None
-            self.perf = (mode, "koniec", {}, runs)
             if path:
                 self.last_csv = path
             if runs:
                 self._perf_save(mode, runs, path)
             else:
                 self.test_out("  brak zaliczonego przejazdu")
-        if not self._run(job, self.test_out, name="hamownia drogowa" if mode == "dyno" else "pomiar przyspieszenia"):
+            self.perf = (mode, "koniec", {}, runs)
+        if not self._run(job, self.test_out, name={"dyno": "pomiar mocy", "coast": "wybieg"}.get(mode, "pomiar przyspieszenia")):
             self.perf_win.destroy()
 
     def _perf_save(self, mode, runs, path):
-        base = os.path.join(LOG_DIR, ("hamownia_" if mode == "dyno" else "przyspieszenie_") + f"{datetime.datetime.now():%Y%m%d_%H%M%S}")
+        base = os.path.join(LOG_DIR, {"dyno": "hamownia_", "coast": "wybieg_"}.get(mode, "przyspieszenie_") + f"{datetime.datetime.now():%Y%m%d_%H%M%S}"); res = None
+        if mode == "coast":
+            r = P.coast_result(runs, self._amb())
+            self.test_out("  " + (self._coast_text(r) if r else "potrzebna para: wybieg w obie strony na tym samym odcinku")); return
+        if mode == "dyno":
+            res = P.dyno_result(runs, self._amb(), runs[0].get("patm"))
+            for ln in P.dyno_lines(res):
+                self.test_out("  " + ln)
+            with open(base + ".json", "w", encoding="utf-8") as fh:        # 5.15: do porownania sesji
+                json.dump({"title": f"{datetime.datetime.now():%d.%m.%Y %H:%M}", **{k: res[k] for k in ("pts", "half", "ps", "ps_rpm", "nm", "nm_rpm", "grade", "gear", "cf")}}, fh)
+            self._perf_saved = base + ".json"
         try:
             import charts
-            (charts.fig_dyno if mode == "dyno" else charts.fig_accel)(runs, base + ".png", f"{datetime.datetime.now():%d.%m.%Y %H:%M}")
+            tt = f"{datetime.datetime.now():%d.%m.%Y %H:%M}"
+            charts.fig_dyno(runs, base + ".png", tt, res=res) if mode == "dyno" else charts.fig_accel(runs, base + ".png", tt)
             self.test_out(f"  wykres: {base}.png")
         except ImportError:
             self.test_out("  wykres PNG pominięty: brak matplotlib (uruchom start.bat)")
         if mode == "dyno":
             with open(base + ".csv", "w", encoding="utf-8-sig", newline="") as fh:
-                w = csv.writer(fh, delimiter=";"); w.writerow(["przejazd", "bieg", "RPM", "KM", "Nm", "KM z MAP"])
-                for i, d in enumerate(runs, 1):
-                    for r, ps, nm, pm in d["pts"]:
-                        w.writerow([d.get("nr", i), d["gear"], f"{r:.0f}", f"{ps:.1f}", f"{nm:.1f}", "" if pm is None else f"{pm:.1f}"])
+                w = csv.writer(fh, delimiter=";"); w.writerow(["przejazd", "bieg", "RPM", "KM", "Nm", "KM z MAP", "± KM"])
+                rows = [(d.get("nr", i), d["gear"], *p, "") for i, d in enumerate(runs, 1) for p in d["pts"]] + [("wynik", res["gear"], *p, f"{h:.1f}") for p, h in zip(res["pts"], res["half"])]
+                for n, gr, r, ps, nm, pm, h in rows:
+                    w.writerow([n, gr, f"{r:.0f}", f"{ps:.1f}", f"{nm:.1f}", "" if pm is None else f"{pm:.1f}", h])
             self.test_out(f"  tabela: {base}.csv")
+
+    @staticmethod
+    def _steps(spd):
+        """Predkosc co 1 km/h -> tylko chwile zmiany odczytu, zeby linia nie byla schodkowa."""
+        q = list(zip(*spd)); return [p for i, p in enumerate(q) if i in (0, len(q) - 1) or p[1] != q[i - 1][1]]
+
+    @staticmethod
+    def _coast_text(r):
+        c = lambda x, n: f"{x:.{n}f}".replace(".", ",")
+        return (f"Opór toczenia Crr {c(r['crr'], 4)}, opór powietrza Cd·A {c(r['cda'], 2)} m² (pary: {r['pairs']}, różnica kierunków jak {c(r['slope'], 1)} % nachylenia)"
+                + (f". Nie zapisuj: {r['why']}." if r["why"] else ""))
+
+    def _perf_finish(self, mode, runs):
+        """Po pomiarze: propozycja zapisu oporow albo skali VE. Zmiana tylko po zgodzie; symulator niczego nie zmienia."""
+        if self.sim_var.get() and not getattr(self, "db_from_sim", False) or not runs:
+            return
+        c = lambda x, n: f"{x:.{n}f}".replace(".", ",")
+        if mode == "coast":
+            r = P.coast_result(runs, self._amb())
+            if r and r["ok"] and messagebox.askyesno("Wybieg", self._coast_text(r) + f".\n\nTeraz w Ustawieniach: Crr {c(self.cfg['car_crr'], 4)}, Cd·A {c(self.cfg['car_cda'], 2)} m².\n\nZapisać nowe wartości?", parent=self.perf_win):
+                self._set_values(car_crr=round(r["crr"], 4), car_cda=round(r["cda"], 2))
+                self._db_put("coast", "Opory", "POMIAR", f"Cd·A {c(r['cda'], 2)} m², toczenie {c(r['crr'], 4)} (wybieg, pary: {r['pairs']})")
+        elif mode == "dyno":
+            res = self.perf_res; v = P.ve_proposal(runs, res)
+            if v and abs(v / P.CFG["ve_scale"] - 1) >= 0.02 and messagebox.askyesno("Skala VE", f"Moc z MAP zgodzi się ze zmierzoną przy skali VE × {c(v, 3)} (teraz × {c(P.CFG['ve_scale'], 3)}).\n\n"
+                    "Ta skala zmienia też szacunek spalania i wypełnienia wtrysku.\n\nZapisać?", parent=self.perf_win):
+                self._set_values(ve_scale=v)
+            if res and res["pair"]:
+                self._db_put("power", "Moc", "POMIAR" if res["grade"] == "A" else "WNIOSEK", f"{res['ps']:.0f} KM ± {res['ps_pm']:.0f} przy {res['ps_rpm']:.0f} rpm, {res['nm']:.0f} Nm ± {res['nm_pm']:.0f}"
+                             + (f"; SAE J1349: {res['ps_c']:.0f} KM" if res["cf"] else "") + f"; ocena {res['grade']}, {res['gear']}. bieg", report=getattr(self, "_perf_saved", ""))
+
+    def _set_values(self, **kw):
+        """Wynik pomiaru -> ustawienia i pola w karcie Ustawienia."""
+        for k, x in kw.items():
+            self.cfg[k] = x; self.set_vars[k].set(f"{x:g}")
+        self._configure_all(); self.save_cfg()
 
     def _perf_window(self, mode, live=False, runs=None, title=""):
         if self.perf_win is not None and self.perf_win.winfo_exists():
             self.perf_win.destroy()
-        w = tk.Toplevel(self.root); self.perf_win = w; w.configure(bg=BG); w.geometry("980x640"); w.minsize(700, 480)
-        w.title("Hamownia drogowa" if mode == "dyno" else "Przyspieszenie")
+        w = tk.Toplevel(self.root); self.perf_win = w; w.configure(bg=BG); w.geometry("1040x720"); w.minsize(760, 560)
+        w.title(self.PERF_NAME[mode]); self.perf_live = live
         top = ttk.Frame(w, padding=10); top.pack(fill="x")
-        self.perf_state = tk.Label(top, text="", bg="#3a3d44", fg=FG, font=("Segoe UI Semibold", 22), padx=14, pady=6); self.perf_state._nowrap = True
+        self.perf_state = tk.Label(top, text="", bg=NEUTRAL, fg=FG, font=("Segoe UI Semibold", 20), padx=14, pady=6); self.perf_state._nowrap = True
         self.perf_state.pack(side="left")
-        self.perf_vals = tk.Label(top, text="", bg=BG, fg=FG, font=("Segoe UI Semibold", 22)); self.perf_vals._nowrap = True; self.perf_vals.pack(side="left", padx=20)
+        self.perf_vals = tk.Label(top, text="", bg=BG, fg=FG, font=("Segoe UI Semibold", 20)); self.perf_vals._nowrap = True; self.perf_vals.pack(side="left", padx=20)
         if live:
             self.perf_btn = ttk.Button(top, text="■ Zakończ i zapisz", style="Accent.TButton", command=self.stop); self.perf_btn.pack(side="right")
         info = (E.PERF_INFO[mode] + " Płaska, pusta droga, zgodnie z limitem; program obsługuje pasażer.") if live else title
-        ttk.Label(w, text=info, style="Muted.TLabel", padding=(10, 0), wraplength=940, justify="left").pack(fill="x")
-        self.perf_cv = tk.Canvas(w, bg="#0f1013", highlightthickness=0); self.perf_cv.pack(fill="both", expand=True, padx=10, pady=8)
-        note = "Szacunek: moc = (masa × δ × a + opory) × v ÷ (1 − straty); masa i straty w Ustawieniach." if mode == "dyno" else "Prędkość z ECU (co 1 km/h), czasy interpolowane."
-        ttk.Label(w, text=note, style="Muted.TLabel", padding=(10, 0, 10, 8)).pack(fill="x")
+        self.perf_msg = ttk.Label(w, text=info, padding=(10, 0), wraplength=1000, justify="left"); self.perf_msg.pack(fill="x"); self.perf_info = info
+        foot = ttk.Frame(w, padding=(10, 0, 10, 10)); foot.pack(side="bottom", fill="x")
+        self.perf_txt = ttk.Label(foot, text="", style="Muted.TLabel", wraplength=1000, justify="left"); self.perf_txt.pack(fill="x")
+        self.perf_cmp = tk.StringVar(value="bez porównania")
+        if mode == "dyno":
+            r = ttk.Frame(foot); r.pack(fill="x", pady=(6, 0)); ttk.Label(r, text="Porównaj z sesją").pack(side="left", padx=(0, 8))
+            self.perf_files = {}
+            for x in sorted((x for x in os.listdir(LOG_DIR) if re.fullmatch(r"hamownia_\d{8}_\d{6}\.json", x)), reverse=True)[:20]:
+                d = x[9:17]; h = x[18:24]; self.perf_files[f"{d[6:]}.{d[4:6]}.{d[:4]} {h[:2]}:{h[2:4]}:{h[4:]}"] = x
+            cb = ttk.Combobox(r, textvariable=self.perf_cmp, values=["bez porównania"] + list(self.perf_files), width=22, state="readonly"); cb.pack(side="left")
+            cb.bind("<<ComboboxSelected>>", lambda e: self._perf_draw())
+        self.perf_cv = tk.Canvas(w, bg=PLOT, highlightthickness=0); self.perf_cv.pack(fill="both", expand=True, padx=10, pady=8)
         self.perf_cv.bind("<Configure>", lambda e: self._perf_draw())
-        self.perf = (mode, "czekam" if live else "log", {}, runs or []); self._perf_key = None; self._perf_draw()
+        self.perf = (mode, "czekam" if live else "log", {}, runs or []); self._perf_key = None; self.perf_res = None; self._perf_draw()
 
     def _update_perf(self):
         if self.perf is None or self.perf_win is None or not self.perf_win.winfo_exists():
             return
         mode, st, v, runs = self.perf
-        txt, col = {"czekam": (("CZEKAM NA PEŁNY GAZ" if mode == "dyno" else "ZATRZYMAJ SIĘ"), "#3a3d44"), "gotowe": ("GOTOWE – RUSZAJ", "#1f6f3a"),
-                    "pomiar": ("● POMIAR", "#a32a25"), "koniec": ("KONIEC – zapisano" if runs else "KONIEC", "#3a3d44"), "log": ("Z LOGU", "#3a3d44")}[st]
+        txt, col = {"czekam": ({"dyno": "CZEKAM NA PEŁNY GAZ", "coast": "ROZPĘDŹ SIĘ I WRZUĆ LUZ"}.get(mode, "ZATRZYMAJ SIĘ"), NEUTRAL), "gotowe": ("GOTOWE – RUSZAJ", OK_BG),
+                    "pomiar": ("● POMIAR", BAD_BG), "koniec": ("KONIEC – zapisano" if runs else "KONIEC", NEUTRAL), "log": ("Z LOGU", NEUTRAL)}[st]
         self.perf_state.configure(text=txt, bg=col)
-        self.perf_vals.configure(text="   ".join(f"{v[k]:.0f} {u}" for k, u in (("rpm", "rpm"), ("spd", "km/h"), ("tps", "% gaz")) if k in v))
+        self.perf_vals.configure(text="   ".join(f"{v[k]:.0f} {u}" for k, u in (("rpm", "rpm"), ("spd", "km/h"), ("tps", "% gaz"), ("ect", "°C")) if k in v))
+        if self.perf_live:
+            cold = mode == "dyno" and v.get("ect") is not None and v["ect"] < P.ECT_MIN
+            self.perf_msg.configure(text=f"Silnik niedogrzany ({v['ect']:.0f} °C). Pomiar liczy się od {P.ECT_MIN:.0f} °C." if cold else v.get("msg") or self.perf_info)
         if self._perf_key != (len(runs), st == "koniec"):
             self._perf_key = (len(runs), st == "koniec"); self._perf_draw()
             if st == "koniec":
-                self.perf_btn.configure(text="Zamknij", command=self.perf_win.destroy)
+                self.perf_btn.configure(text="Zamknij", command=self.perf_win.destroy); self._perf_finish(mode, runs)
 
     def _perf_draw(self):
-        """Krzywe w oknie: hamownia = KM i Nm na jednej skali, przyspieszenie = predkosc od ruszenia. Ostatni przejazd gruba linia."""
+        """Krzywe w oknie. Moc: wynik gruba linia z zakresem niepewnosci, pojedyncze przejazdy cienkie, inna sesja przerywana."""
         if self.perf is None or self.perf_win is None or not self.perf_win.winfo_exists():
             return
         mode, st, _v, runs = self.perf; c = self.perf_cv; c.delete("all")
-        W, H = max(c.winfo_width(), 300), max(c.winfo_height(), 200); pl, pr, pt, pb = 56, 20, 76, 40
+        W, H = max(c.winfo_width(), 300), max(c.winfo_height(), 200); pl, pr, pt, pb = 56, 20, 76, 40; cmp_ = None; res = None
         if mode == "dyno":
-            x0, x1, y1 = 1500, 6500, max([160] + [p[2] * 1.12 for d in runs for p in d["pts"]] + [p[1] * 1.12 for d in runs for p in d["pts"]]); xs, ys, xl, yl = 500, 20, "RPM", "KM / Nm"
             if runs:
-                x0 = min(x0, min(d["pts"][0][0] for d in runs)); x1 = max(x1, max(d["pts"][-1][0] for d in runs))
+                res = self.perf_res = P.dyno_result(runs, self._amb(), runs[0].get("patm")); self.perf_txt.configure(text="\n".join(P.dyno_lines(res)[1:]))
+            f = self.perf_files.get(self.perf_cmp.get())
+            if f:
+                try:
+                    with open(os.path.join(LOG_DIR, f), encoding="utf-8") as fh:
+                        cmp_ = json.load(fh); cmp_["pts"][0][2]
+                except (OSError, ValueError, KeyError, IndexError, TypeError) as ex:
+                    self._plain(ex, "porównanie sesji"); cmp_ = None
+            allp = [p for d in runs for p in d["pts"]] + (cmp_["pts"] if cmp_ else [])
+            x0, x1, y1 = 1500, 6500, max([160] + [max(p[1], p[2]) * 1.12 for p in allp]); xs, ys, xl, yl = 500, 20, "RPM", "KM / Nm"
+            if allp:
+                x0 = min(x0, min(p[0] for p in allp)); x1 = max(x1, max(p[0] for p in allp))
+        elif mode == "coast":
+            x0, x1, y1 = 0, max([30.0] + [r["spd"][0][-1] - r["spd"][0][0] for r in runs]) * 1.05, 100; xs, ys, xl, yl = 5 if x1 < 70 else 10, 20, "s", "km/h"
+            r = P.coast_result(runs, self._amb())
+            self.perf_txt.configure(text=self._coast_text(r) if r else "Wynik pojawi się po wybiegu w obie strony. Opory silnika i skrzyni na luzie wchodzą do oporu toczenia.")
         else:
             tm = max([10.0] + [r["spd"][0][-1] - r["res"].get("t0", r["spd"][0][0]) for r in runs]); x0, x1, y1 = 0, tm * 1.05, 120; xs, ys, xl, yl = (1 if tm < 16 else 5), 20, "s", "km/h"
-            y1 = max([y1] + [max(r["spd"][1]) * 1.1 for r in runs])
+            y1 = max([y1] + [max(r["spd"][1]) * 1.1 for r in runs]); self.perf_txt.configure(text="Prędkość z ECU (co 1 km/h), czasy interpolowane.")
         X = lambda x: pl + (x - x0) / (x1 - x0) * (W - pl - pr); Y = lambda y: H - pb - y / y1 * (H - pt - pb)
         t = (int(x0 // xs) + (1 if x0 % xs else 0)) * xs
         while t <= x1:
-            c.create_line(X(t), pt, X(t), H - pb, fill="#23262c"); c.create_text(X(t), H - pb + 12, text=f"{t:g}", fill=MUTED, font=("Segoe UI", 9)); t += xs
+            c.create_line(X(t), pt, X(t), H - pb, fill=GRIDC); c.create_text(X(t), H - pb + 12, text=f"{t:g}", fill=MUTED, font=("Segoe UI", 9)); t += xs
         t = 0
         while t <= y1:
-            c.create_line(pl, Y(t), W - pr, Y(t), fill="#23262c"); c.create_text(pl - 6, Y(t), text=f"{t:g}", anchor="e", fill=MUTED, font=("Segoe UI", 9)); t += ys
+            c.create_line(pl, Y(t), W - pr, Y(t), fill=GRIDC); c.create_text(pl - 6, Y(t), text=f"{t:g}", anchor="e", fill=MUTED, font=("Segoe UI", 9)); t += ys
         c.create_text(W - pr, H - 10, text=xl, anchor="e", fill=MUTED, font=("Segoe UI", 9)); c.create_text(pl, pt - 12, text=yl, anchor="w", fill=MUTED, font=("Segoe UI", 9))
+        if not runs:
+            c.create_text(W / 2, H / 2, text="wykres pojawi się po pierwszym przejeździe" if st != "koniec" else "brak zaliczonego przejazdu", fill=MUTED, font=("Segoe UI", 12)); return
+        line = lambda pts, idx, col, **k: c.create_line(*[q for p in pts for q in (X(p[0]), Y(p[idx]))], fill=col, smooth=True, **k) if len(pts) >= 2 else None
+        if mode == "dyno":
+            for idx, bg in ((2, BAND_NM), (1, BAND_PS)):          # zakres niepewnosci
+                k = [1 if idx == 1 else 7023.5 / p[0] for p in res["pts"]]
+                up = [q for p, h, z in zip(res["pts"], res["half"], k) for q in (X(p[0]), Y(p[idx] + h * z))]
+                dn = [q for p, h, z in reversed(list(zip(res["pts"], res["half"], k))) for q in (X(p[0]), Y(p[idx] - h * z))]
+                if len(up) >= 4:
+                    c.create_polygon(*up, *dn, fill=bg, outline="")
+            for d in runs:
+                line(d["pts"], 1, DIMLINE); line(d["pts"], 2, DIMLINE)
+            if cmp_:
+                line(cmp_["pts"], 1, SER[1], dash=(6, 4), width=2); line(cmp_["pts"], 2, SER[0], dash=(6, 4), width=2)
+            for idx, col in ((1, SER[1]), (2, SER[0])):
+                line(res["pts"], idx, col, width=3)
+            for key, rk, col in (("ps", "ps_rpm", SER[1]), ("nm", "nm_rpm", SER[0])):
+                x, y = X(res[rk]), Y(res[key]); c.create_oval(x - 5, y - 5, x + 5, y + 5, fill=col, outline=PLOT, width=2)
+            head = f"{res['ps']:.0f} ± {res['ps_pm']:.0f} KM @ {res['ps_rpm']:.0f}     {res['nm']:.0f} ± {res['nm_pm']:.0f} Nm @ {res['nm_rpm']:.0f}     ocena {res['grade']}"
+            sub = (f"średnia z par: {res['n_pairs']}" if res["pair"] else "jeden przejazd") + f" · {res['gear']}. bieg · przejazdy: {len(runs)} · {res['n']} próbek" \
+                + (f" · przerywana: {self.perf_cmp.get()} – {cmp_['ps']:.0f} KM, {cmp_['nm']:.0f} Nm" if cmp_ else "")
+            c.create_rectangle(W - 250, 12, W - 236, 20, fill=SER[1], outline=""); c.create_text(W - 230, 16, text="moc KM", anchor="w", fill=FG, font=("Segoe UI", 9))
+            c.create_rectangle(W - 160, 12, W - 146, 20, fill=SER[0], outline=""); c.create_text(W - 140, 16, text="moment Nm", anchor="w", fill=FG, font=("Segoe UI", 9))
+        elif mode == "coast":
+            for i, r in enumerate(runs):
+                z = r["spd"][0][0]; c.create_line(*[q for tt, v in self._steps(r["spd"]) for q in (X(tt - z), Y(v))], fill=SER[i % len(SER)], width=2)
+                c.create_rectangle(W - 150 * (i + 1), 12, W - 150 * (i + 1) + 14, 20, fill=SER[i % len(SER)], outline=""); c.create_text(W - 150 * (i + 1) + 20, 16, text=f"wybieg {r['nr']} ({'tam' if r['dir'] > 0 else 'powrót'})", anchor="w", fill=FG, font=("Segoe UI", 9))
+            head = f"wybiegi: {len(runs)}"; sub = "prędkość na luzie, od 90 do 50 km/h"
+        else:
+            for i, r in enumerate(runs):
+                last = i == len(runs) - 1; z = r["res"].get("t0", r["spd"][0][0]); xy = [q for tt, v in self._steps(r["spd"]) if tt >= z for q in (X(tt - z), Y(v))]
+                if len(xy) >= 4:
+                    c.create_line(*xy, fill=SER[0] if last else DIMLINE, width=3 if last else 1)
+            r = runs[-1]; q = r["res"]; head = "     ".join(f"{k[0]}–{k[1]}: {q[k]:.1f} s" for k in ((0, 50), (0, 100), (60, 100)) if k in q) or "bez pełnego pomiaru"
+            sub = f"przejazd {r.get('nr', len(runs))}" + "".join(f" · {g:.0f} m: {z[0]:.1f} s, {z[1]:.0f} km/h" for g, z in q.get("dist", {}).items())
         if mode == "dyno":
             for px, py, lab in ((P.RATED_RPM, P.RATED_PS, f"katalog {P.RATED_PS:.0f} KM"), (P.RATED_NM_RPM, P.RATED_NM, f"katalog {P.RATED_NM:.0f} Nm")):
                 c.create_text(X(px), Y(py), text="★", fill=MUTED, font=("Segoe UI", 12)); c.create_text(X(px) + 9, Y(py) - 9, text=lab, fill=MUTED, font=("Segoe UI", 8), anchor="w" if X(px) < W - 130 else "e")
-        if not runs:
-            c.create_text(W / 2, H / 2, text="krzywa pojawi się po pierwszym przejeździe" if st != "koniec" else "brak zaliczonego przejazdu", fill=MUTED, font=("Segoe UI", 12)); return
-        for i, r in enumerate(runs):
-            last = i == len(runs) - 1; wd = 3 if last else 1
-            if mode == "dyno":
-                for idx, col in ((1, SER[1]), (2, SER[0])):
-                    xy = [q for p in r["pts"] for q in (X(p[0]), Y(p[idx]))]
-                    if len(xy) >= 4:
-                        c.create_line(*xy, fill=col if last else "#5a5f68", width=wd, smooth=True)
-            else:
-                z = r["res"].get("t0", r["spd"][0][0]); xy = [q for tt, v in zip(*r["spd"]) if tt >= z for q in (X(tt - z), Y(v))]
-                if len(xy) >= 4:
-                    c.create_line(*xy, fill=SER[0] if last else "#5a5f68", width=wd)
-        r = runs[-1]
-        if mode == "dyno":
-            for key, rk, _, col in (("ps", "ps_rpm", "KM", SER[1]), ("nm", "nm_rpm", "Nm", SER[0])):
-                x, y = X(r[rk]), Y(r[key]); c.create_oval(x - 5, y - 5, x + 5, y + 5, fill=col, outline="#0f1013", width=2)
-            head = f"{r['ps']:.0f} KM @ {r['ps_rpm']:.0f}     {r['nm']:.0f} Nm @ {r['nm_rpm']:.0f}"
-            sub = f"przejazd {r.get('nr', len(runs))} · {r['gear']}. bieg · {r['dur']:.1f} s · {r['n']} próbek" + (f" · z MAP {r['ps_map']:.0f} KM" if r.get("ps_map") else "")
-            c.create_rectangle(W - 250, 12, W - 236, 20, fill=SER[1], outline=""); c.create_text(W - 230, 16, text="moc KM", anchor="w", fill=FG, font=("Segoe UI", 9))
-            c.create_rectangle(W - 160, 12, W - 146, 20, fill=SER[0], outline=""); c.create_text(W - 140, 16, text="moment Nm", anchor="w", fill=FG, font=("Segoe UI", 9))
-        else:
-            res = r["res"]; head = "     ".join(f"{k[0]}–{k[1]}: {res[k]:.1f} s" for k in ((0, 50), (0, 100), (60, 100)) if k in res) or "bez pełnego pomiaru"
-            sub = f"przejazd {r.get('nr', len(runs))}" + "".join(f" · {g:.0f} m: {q[0]:.1f} s, {q[1]:.0f} km/h" for g, q in res.get("dist", {}).items())
-        c.create_text(pl, 16, text=head, anchor="w", fill=FG, font=("Segoe UI Semibold", 15)); c.create_text(pl, 36, text=sub, anchor="w", fill=MUTED, font=("Segoe UI", 9))
+        c.create_text(pl, 16, text=head, anchor="w", fill=FG, font=("Segoe UI Semibold", 15)); c.create_text(pl, 38, text=sub, anchor="w", fill=MUTED, font=("Segoe UI", 9))
 
     # ================================================================ most Wi-Fi: Car Scanner na telefonie z danymi Hondy
     def t_bridge(self):
@@ -1948,7 +2220,7 @@ class App:
         def job():
             sn = K.honda_mem_scan(self.be.link, self.test_out, n, self.stop_evt.is_set, self._mem_csv(), "skan")
             if sn:
-                self.mem_last = sn
+                self.mem_last = sn; self._cap_run = any((m[0] * 256 + m[1]) / 4 > 300 for _, m in sn)
             self.be.link.close()
         self._run(job, self.test_out, name="skan pamięci")
 
@@ -2123,17 +2395,17 @@ class App:
             "hvs": honda_then_obd(lambda: K.honda_vs_obd(B().link, out, 6, stop)),
             "bkkl": lambda: E.bench_kkl(B(), out, 10, stop), "belm": bench,
             "helm": lambda: E.honda_via_elm(B(), out, stop),
-            "tpscal": lambda: self._tps_cal_job(B(), out, stop),
+            "mapref": lambda: self._mapref_job(B(), out, stop), "tpscal": lambda: self._tps_cal_job(B(), out, stop, False),
             "hbench": honda_then_obd(lambda: K.honda_bench(B().link, out, stop)),
             "hentry": honda_then_obd(lambda: K.honda_entry_analysis(B().link, out, stop)),
         }
-        plan = self._step_plan(kind, bool(ans))
+        redo = bool(self.redo_known.get()); plan = self._step_plan(kind, bool(ans), redo)
         for key, name, run, why in plan:
             self._step_show(key, "todo" if run else "skip", why)
         steps = [(k, n) for k, n, run, _ in plan if run]
         def job():
             nonlocal plan, steps, cond
-            t0 = time.time(); ok = []
+            t0 = time.time(); ok = []; facts = []; eng_on = bool(ans)
             rpm = None                                         # 5.9.1: stan silnika z RPM (010C), nie tylko z pytania
             try:
                 d = B().get_pid(0x0C)
@@ -2141,12 +2413,21 @@ class App:
                     rpm = (d[0] * 256 + d[1]) / 4
             except Exception:
                 rpm = None
+            try:                                               # 5.15: ktore to ECU - fakty z bazy dotycza jednego
+                d = B().get_pid(0x00)
+                if d and len(d) >= 4:
+                    self.ecu_id = bytes(d[:4]).hex().upper()
+                    if self.ecu_id != ECU_ID:
+                        out(f"! Inne ECU niż w bazie (0100 = {self.ecu_id}) – znane ustalenia o ECU nie są brane pod uwagę.")
+                    plan = self._step_plan(kind, eng_on, redo); steps = [(k_, n_) for k_, n_, r_, _ in plan if r_]
+            except Exception:
+                self._ignored("Wszystkie testy: rozpoznanie ECU")
             if rpm is not None and (rpm >= 300) != bool(ans):
-                run_now = rpm >= 300
+                run_now = eng_on = rpm >= 300
                 out(f"! Wybrano: {cond}, a RPM = {rpm:.0f} – testy dobrane do odczytu: "
                     + ("silnik pracuje" if run_now else "silnik zgaszony"))
                 cond = ("silnik pracuje" if run_now else "zapłon ON, silnik wyłączony") + f" (wykryto RPM {rpm:.0f})"
-                plan = self._step_plan(kind, run_now)
+                plan = self._step_plan(kind, run_now, redo)
                 for k_, n_, r_, w_ in plan:
                     self._step_set(k_, "todo" if r_ else "skip", w_)
                 steps = [(k_, n_) for k_, n_, r_, _ in plan if r_]
@@ -2170,6 +2451,7 @@ class App:
                         ok.append((name, summ)); self._step_set(key, "skip", summ)
                     else:
                         ok.append((name, "wykonano" + (f" ({summ})" if summ else ""))); self._step_set(key, "ok", summ or "wykonano")
+                        facts.append((key, summ))
                 except K.Aborted:
                     out("--- przerwano przez Stop ---"); ok.append((name, "PRZERWANO")); self._step_set(key, "err", "przerwano"); break
                 except OSError as ex:
@@ -2188,6 +2470,8 @@ class App:
                 fh.write(f"Honda D16Y7 tester {APP_VER}\nadapter: {kind} ({port})\nwarunki: {cond}\n"
                          f"czas testu: {time.time() - t0:.0f} s\n\n" + "\n".join(lines) + "\n")
             out(f"Raport zapisany: {p}")
+            for key, summ in facts:
+                self.q.put(("dbstep", (key, summ, p, eng_on)))
             out("Teraz: 'Spakuj logi' i prześlij ZIP (albo pliki z folderu logs).")
         self._run(job, out, name="wszystkie testy")
 
@@ -3381,8 +3665,8 @@ class App:
         for d in sorted(runs, key=lambda d: d["t0"]):
             self.log_text.insert("end", f"  {(d['t0'] - self.log_t0) / 60:5.1f} min · {d['gear']}. bieg · {d['pts'][0][0]:.0f}–{d['pts'][-1][0]:.0f} rpm · "
                                  f"{d['ps']:.0f} KM @ {d['ps_rpm']:.0f} · {d['nm']:.0f} Nm @ {d['nm_rpm']:.0f}" + (f" · z MAP {d['ps_map']:.0f} KM\n" if d["ps_map"] else "\n"))
-        self._perf_window("dyno", runs=runs, title=f"{os.path.basename(self.log_path)} · rozpędzania: {len(runs)} · gruba linia = najszerszy zakres obrotów. "
-                          "Rzadkie próbki i nachylenie drogi zniekształcają wynik – dokładniej: Testy → Hamownia.")
+        self._perf_window("dyno", runs=runs, title=f"{os.path.basename(self.log_path)} · rozpędzania: {len(runs)} · z logu nie widać kierunku jazdy, więc wynik jest z jednego przejazdu. "
+                          "Dokładniej: Testy → Moc i moment, w obie strony.")
 
     def log_charts(self):
         """Wykresy PNG z otwartego logu (w tle), potem otwiera folder."""
@@ -3789,13 +4073,13 @@ class App:
                 self.cfg[k] = int(round(float(self.set_vars[k].get().replace(",", "."))))
             self.cfg["kkl_p3_ms"] = min(max(self.cfg["kkl_p3_ms"], 10), 100)
             self.cfg["sim_engine_off_s"] = min(max(self.cfg["sim_engine_off_s"], 0), 3600)
-            self.cfg["kkl_len_end"] = bool(self.lenend_var.get())
+            self.cfg["kkl_len_end"] = bool(self.set_vars["kkl_len_end"].get())
             K.parse_blocks(self.set_vars["honda_blocks"].get())
             for x in self.set_vars["honda_raw"].get().replace(" ", "").split(","):
                 if x and not 0 <= int(x, 16) <= 0xFF:
                     raise ValueError
         except ValueError as ex:
-            self._plain(ex, "zapis ustawień"); messagebox.showerror("Ustawienia", "Nie zapisano: w sekcji ELM327, Kabel KKL albo Protokół Hondy jest niepoprawna wartość.\n\nWpisz liczby całkowite, a bloki i bajty Hondy w takiej postaci jak dotąd."); return
+            self._plain(ex, "zapis ustawień"); messagebox.showerror("Ustawienia", "Nie zapisano: w grupie Adaptery albo Zaawansowane jest niepoprawna wartość.\n\nWpisz liczby całkowite, a bloki i bajty Hondy w takiej postaci jak dotąd."); return
         err = self._save_variants()
         if err:
             messagebox.showerror("Ustawienia", err); return
@@ -3804,11 +4088,11 @@ class App:
         self.cfg["honda_pause_ms"] = min(max(self.cfg["honda_pause_ms"], 0), 200)
         self.cfg["elm_proto"] = self.set_vars["elm_proto"].get().strip() or "3"
         self.cfg["elm_extra"] = self.set_vars["elm_extra"].get().strip()
-        self.cfg["elm_rc"] = self.rc_var.get()
+        self.cfg["elm_rc"] = bool(self.set_vars["elm_rc"].get())
         self.cfg["p4_ms"] = min(max(self.cfg["p4_ms"], 0), 20); self.cfg["gap_ms"] = max(self.cfg["gap_ms"], 25)
-        self.cfg["init_method"] = self.init_var.get()
+        self.cfg["init_method"] = self.set_vars["init_method"].get()
         try:                                              # szacunek mocy / spalania
-            for k, lo_, hi_ in (("inj_ccmin", 50, 2000), ("fuel_corr", 0.5, 1.5), ("ve_scale", 0.5, 1.5), ("car_mass", 700, 2500), ("car_cda", 0.3, 1.5),
+            for k, lo_, hi_ in (("inj_ccmin", 50, 2000), ("fuel_corr", 0.5, 1.5), ("ve_scale", 0.5, 1.5), ("car_mass", 700, 2500), ("car_cda", 0.3, 1.5), ("car_crr", 0.005, 0.03),
                                 ("drive_loss", 0, 30), ("bridge_port", 1024, 65535), ("tps_min", 0, 40), ("tps_max", 40, 100), ("map_ref", 60, 110),
                                 ("al_ect", 80, 130), ("al_volt", 11, 14.5), ("al_tft", 5, 50)):
                 x = min(max(float(self.set_vars[k].get().replace(",", ".")), lo_), hi_)
@@ -3816,14 +4100,21 @@ class App:
                 self.set_vars[k].set(f"{self.cfg[k]:g}")
             for k in ("p4_ms", "gap_ms", "preset_delay_ms", "elm_baud", "honda_pause_ms", "kkl_p3_ms", "sim_engine_off_s"):
                 self.set_vars[k].set(str(self.cfg[k]))
+            a = self.set_vars["amb_t"].get().strip().replace(",", ".")
+            self.cfg["amb_t"] = f"{min(max(float(a), -40), 50):g}" if a else ""; self.set_vars["amb_t"].set(self.cfg["amb_t"])
         except ValueError:
-            messagebox.showerror("Ustawienia", "Nie zapisano: w sekcji Silnik, Auto, Kalibracja albo Alarmy jest tekst zamiast liczby.\n\nWpisz liczby, np. 190, 1,0 i 1150."); return
+            messagebox.showerror("Ustawienia", "Nie zapisano: w grupie Auto, Moc i spalanie albo Alarmy jest tekst zamiast liczby.\n\nWpisz liczby, np. 190, 1,0 i 1150."); return
         if self.cfg["tps_max"] - self.cfg["tps_min"] < 30:
-            messagebox.showerror("Ustawienia", "Przepustnica: pełna musi być co najmniej 30 % wyżej niż zamknięta (np. 11 i 93)."); return
+            messagebox.showerror("Ustawienia", "Przepustnica: pełna musi być co najmniej 30 % wyżej niż zamknięta (np. 11 i 92)."); return
         ty = self.set_vars["tyre"].get().strip().upper().replace(" ", "")
         if not P.tyre_circ(ty):
             messagebox.showerror("Ustawienia", "Opony: wpisz rozmiar jak 185/60R14."); return
-        self.cfg["al_sound"] = bool(self.al_snd.get()); self.cfg["tyre"] = ty; self.set_vars["tyre"].set(ty)
+        for k in ("al_sound", "sim_warm", "sim_fault"):
+            self.cfg[k] = bool(self.set_vars[k].get())
+        self.cfg["sim_log"] = self.set_vars["sim_log"].get().strip()
+        if self.cfg["sim_log"] and not os.path.isfile(self.cfg["sim_log"]):
+            messagebox.showerror("Ustawienia", "Symulator: nie ma takiego pliku CSV. Wybierz go ponownie albo wyczyść pole."); return
+        self.cfg["tyre"] = ty; self.set_vars["tyre"].set(ty)
         self._configure_all(); self.ecu_det_lbl.configure(text=self._ecu_det_txt())
         if self.be and self.be.kind == "KKL":
             self.be.link.cfg.update(self._link_cfg())

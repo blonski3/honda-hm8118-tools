@@ -14,7 +14,6 @@ import functools, os, threading
 import cs_csv as CS
 import power_calc as P
 
-GEAR_CENTERS = P.GEARS                             # km/h na 1000 rpm - z trasy 27.12 (EJ6, manual)
 GEAR_TOL = 0.07
 GEAR_COL = ("#6a5fd0", "#3b7dd8", "#1f9e89", "#5ec962", "#fde725")   # skala porzadkowa: bieg 1 -> 5
 S1, S2, S3, S4, S5 = "#338ced", "#e76624", "#00a888", "#d28e05", "#9887ef"  # serie (sprawdzone dla daltonistow, ciemne tlo)
@@ -107,7 +106,7 @@ def gear_est(log):
     ok = (rpm > 900) & (spd > 3)
     ratio = np.where(ok, spd / np.maximum(rpm, 1) * 1000, np.nan)
     cen = []
-    for c in GEAR_CENTERS:
+    for c in P.GEARS:                              # km/h na 1000 rpm - z bazy auta
         m = ok & (np.abs(ratio - c) <= c * 0.10)
         cen.append(float(np.median(ratio[m])) if m.sum() >= 30 else c)
     gear = np.zeros(len(t), int)
@@ -478,13 +477,16 @@ def _dyno_ax(a, runs, best):
 
 
 @_locked
-def fig_dyno(runs, path, title, note=""):
-    """runs: wyniki power_calc.road_dyno. Najlepszy = najszerszy zakres obrotow, przy remisie wieksza moc."""
-    best = max(runs, key=lambda d: (round((d["pts"][-1][0] - d["pts"][0][0]) / 500), d["ps"]))
+def fig_dyno(runs, path, title, note="", res=None):
+    """runs: wyniki power_calc.road_dyno. 5.15: gruba linia = wynik (srednia z par albo najlepszy przejazd) z pasmem niepewnosci."""
+    best = res or P.dyno_result(runs)
     _, fig, a = _fig(1, 1, (13, 7.5), f"Hamownia drogowa · {title}", note or DYNO_NOTE)
-    _dyno_ax(a, runs, best)
-    _head(a, f"Moc {best['ps']:.0f} KM @ {best['ps_rpm']:.0f} rpm · moment {best['nm']:.0f} Nm @ {best['nm_rpm']:.0f} rpm   "
-             f"({best['gear']}. bieg, {best['dur']:.1f} s, {best['n']} próbek; masa {P.CFG['car_mass']:.0f} kg, straty {P.CFG['drive_loss']:.0f} %)", ncol=6)
+    _dyno_ax(a, runs, best); x = [p[0] for p in best["pts"]]
+    for j, col in ((1, S2), (2, S1)):
+        h = [q if j == 1 else q * 7023.5 / r for q, r in zip(best["half"], x)]
+        a.fill_between(x, [p[j] - q for p, q in zip(best["pts"], h)], [p[j] + q for p, q in zip(best["pts"], h)], color=col, alpha=0.18, lw=0)
+    _head(a, f"Moc {best['ps']:.0f} ± {best['ps_pm']:.0f} KM @ {best['ps_rpm']:.0f} rpm · moment {best['nm']:.0f} ± {best['nm_pm']:.0f} Nm @ {best['nm_rpm']:.0f} rpm · ocena {best['grade']}   "
+             f"({'para przejazdów, ' if best['pair'] else ''}{best['gear']}. bieg, {best['dur']:.1f} s, {best['n']} próbek; masa {P.CFG['car_mass']:.0f} kg, straty {P.CFG['drive_loss']:.0f} %)", ncol=6)
     return _save(fig, path)
 
 

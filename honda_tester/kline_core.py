@@ -75,7 +75,7 @@ class SimSerial:
         self.baudrate = 10400; self.timeout = 0.005; self.port = "SIM"
         self._brk = False; self._brk_start = 0.0; self._seq_start = 0.0; self._last_rel = 0.0
         self.rx = bytearray(); self.pending = []; self.tx = bytearray()
-        self.state = "idle"; self.t0 = time.time(); self.honda = False; self.init_addr = 0x33
+        self.state = "idle"; self.t0 = time.time(); self.honda = False; self.init_addr = 0x33; sim_reset()
         self.accept_af_idle = True                           # ramka AF bez inicjalizacji (tak dziala P2P z hon-diy-data)
 
     @property
@@ -190,121 +190,231 @@ class SimSerial:
     def close(self):
         pass
 
-SIM_DTC = [0x0133]          # simulated stored DTC (P0133), cleared by mode 04
+SIM_FAULT = [False]         # "symuluj blad": kod wraca przy kazdym polaczeniu z symulatorem
+SIM_DTC = []                # 5.15: kody tylko po wlaczeniu "symuluj blad" (P0133 + MIL); kasuje je tryb 04
 SIM_SUPPORTED = [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x11, 0x13, 0x14, 0x15, 0x1C]
 
-SIM_DRIVE = None            # None = falujace obroty; "dyno" / "accel" = jazda z fizyki auta (test hamowni bez auta)
+SIM_DRIVE = None            # None = zwykla jazda (cykl nizej); "dyno" / "accel" / "coast" = jazda z fizyki auta do pomiarow
 # 5.11: silnik zgaszony przez pierwsze SIM_ENGINE_OFF_S sekund (Ustawienia -> symulator). W tym czasie: RPM 0, predkosc 0,
 # MAP = cisnienie atmosferyczne, a pedal gazu wciskany cyklicznie (3 s w podlodze co 8 s) - test odczytu MAP, kalibracji
 # przepustnicy i startu Dojazdu bez auta. 0 = silnik pracuje od poczatku (jak dotad).
 SIM_ENGINE_OFF_S = 0.0
-SIM_BARO_KPA = 99
+SIM_BARO_KPA = 98           # 5.15: jak w aucie 28.12 (POMIAR)
+SIM_TPS = (10.98, 92.2)     # zamknieta, pelna (POMIAR 28.12)
+SIM_WARM = False            # True = start z rozgrzanym silnikiem
+SIM_LOG = ""                # sciezka CSV: symulator odtwarza ten log zamiast jazdy
+SIM_GRADE = 0.01            # nachylenie drogi w "dyno" / "coast": +1 % w jedna strone, -1 % w druga
+
+
+def sim_reset():
+    """Nowe polaczenie z symulatorem."""
+    SIM_DTC[:] = [0x0133] if SIM_FAULT[0] else []
 
 
 def sim_engine_off(t):
     """(silnik_zgaszony, TPS %) w chwili t symulatora."""
     if SIM_ENGINE_OFF_S and t < SIM_ENGINE_OFF_S:
-        return True, (92.9 if 3.0 <= t % 8.0 < 6.0 else 10.98)
+        return True, (SIM_TPS[1] if 3.0 <= t % 8.0 < 6.0 else SIM_TPS[0])
     return False, None
 _drive = {}
 
 
 def sim_drive(mode, t):
-    """Jazda symulowana: moc silnika z power_calc przy MAP 97 kPa, masa i opory z Ustawien. Zwraca (rpm, km/h, TPS %, MAP kPa).
-    'dyno': 3. bieg, 2000 -> 6000 rpm z pelnym gazem; 'accel': ruszanie, biegi 1-3, do 110 km/h, hamowanie."""
+    """Jazda symulowana: moc silnika z power_calc przy MAP 96 kPa, masa i opory z Ustawien. Zwraca (rpm, km/h, TPS %, MAP kPa).
+    'dyno': 2. bieg, 2000 -> 6000 rpm z pelnym gazem, na zmiane pod gorke i z gorki (SIM_GRADE); 'accel': ruszanie, biegi 1-3,
+    do 110 km/h, hamowanie; 'coast': wybieg na luzie 95 -> 45 km/h, na zmiane w obie strony."""
     import power_calc as P
-    if mode not in _drive:
-        C = P.CFG; m = C["car_mass"]; dt = 0.02; L = []
-        def acc(v, rpm, g):
-            r = P.WHEEL_K / P.GEARS[g - 1]; e = P.estimate(rpm, 97, 20, None, 0, 4, False, True)
-            f = e["ps"] * 735.5 * (1 - C["drive_loss"] / 100) / max(v, 1.0) - m * 9.81 * C["car_crr"] - 0.602 * C["car_cda"] * v * v
-            return f / (m * (1.03 + 0.0016 * r * r))
+    C = P.CFG; key = (mode, C["car_mass"], C["car_cda"], C["car_crr"], C["drive_loss"], C["ve_scale"], P.WHEEL_K, tuple(P.GEARS), SIM_GRADE)
+    if key not in _drive:
+        m = C["car_mass"]; dt = 0.02; L = []; lo, hi = SIM_TPS
+        res = lambda v, gr: m * 9.81 * (C["car_crr"] + gr) + 0.5 * P.CFG_RHO * C["car_cda"] * v * v
+        def acc(v, rpm, g, gr=0.0):
+            r = P.WHEEL_K / P.GEARS[g - 1]; e = P.estimate(rpm, 96, 15, None, 0, 4, False, True, SIM_BARO_KPA)
+            return (e["ps"] * 735.5 * (1 - C["drive_loss"] / 100) / max(v, 1.0) - res(v, gr)) / (m * (1.03 + 0.0016 * r * r))
         if mode == "dyno":
-            k = P.GEARS[2]; v = 2000 * k / 3600
-            L += [(2000, v, 20.0, 45)] * int(4 / dt)
-            while v * 3600 / k < 6050:
-                rpm = v * 3600 / k; L.append((rpm, v, 92.0, 97)); v += acc(v, rpm, 3) * dt
-            while v * 3600 / k > 2000:
-                L.append((v * 3600 / k, v, 11.0, 20)); v -= 2.2 * dt
+            k = P.GEARS[1]
+            for gr in (SIM_GRADE, -SIM_GRADE):
+                v = 2000 * k / 3600; L += [(2000, v, 20.0, 45)] * int(4 / dt)
+                while v * 3600 / k < 6050:
+                    rpm = v * 3600 / k; L.append((rpm, v, hi, 96)); v += acc(v, rpm, 2, gr) * dt
+                while v * 3600 / k > 2000:
+                    L.append((v * 3600 / k, v, lo, 20)); v -= 2.2 * dt
+        elif mode == "coast":
+            for gr in (SIM_GRADE, -SIM_GRADE):
+                v = 95 / 3.6; L += [(95 / P.GEARS[4] * 1000, v, 20.0, 42)] * int(3 / dt)
+                while v > 45 / 3.6:
+                    L.append((800, v, lo, 28)); v -= res(v, gr) / (m * 1.03) * dt
+                while v < 95 / 3.6:
+                    L.append((v * 3600 / P.GEARS[2], v, 60.0, 80)); v += 2.0 * dt
         else:
-            L += [(800, 0.0, 11.0, 32)] * int(5 / dt); v = 0.0
+            L += [(800, 0.0, lo, 28)] * int(5 / dt); v = 0.0
             for g in (1, 2, 3):
                 k = P.GEARS[g - 1]
                 while v * 3600 / k < 6200 and v < 111 / 3.6:
-                    rpm = max(v * 3600 / k, 3000); L.append((rpm, v, 92.0, 97)); v += min(acc(v, rpm, g), 4.5) * dt
-                L += [(4000, v, 11.0, 30)] * (int(0.4 / dt) if g < 3 else 0)
+                    rpm = max(v * 3600 / k, 3000); L.append((rpm, v, hi, 96)); v += min(acc(v, rpm, g), 4.5) * dt
+                L += [(4000, v, lo, 30)] * (int(0.4 / dt) if g < 3 else 0)
             while v > 0:
-                L.append((max(v * 3600 / P.GEARS[2], 800), v, 11.0, 25)); v -= 5.0 * dt
-        _drive[mode] = (dt, L)
-    dt, L = _drive[mode]; r, v, tps, mp = L[int(t / dt) % len(L)]
+                L.append((max(v * 3600 / P.GEARS[2], 800), v, lo, 25)); v -= 5.0 * dt
+        _drive.clear(); _drive[key] = (dt, L)
+    dt, L = _drive[key]; r, v, tps, mp = L[int(t / dt) % len(L)]
     return r, v * 3.6, tps, mp
+
+
+_cycle = []
+
+
+def _sim_cycle():
+    """5.15: cykl zwyklej jazdy co 0,1 s: (km/h, bieg, stan). Stany: jalowy, przyspieszanie, stala, pelny gaz, hamowanie silnikiem."""
+    if _cycle:
+        return _cycle
+    L = []; v = 0.0; dt = 0.1
+    def hold(v, g, st, s):
+        L.extend([(v, g, st)] * int(s / dt))
+    def ramp(v, to, a, g, st):
+        while (v < to) if a > 0 else (v > to):
+            L.append((v, g, st)); v += a * 3.6 * dt
+        return to
+    hold(0.0, 0, "idle", 25)
+    for g, to, a in ((1, 24, 1.8), (2, 44, 1.4), (3, 52, 0.9)):
+        v = ramp(v, to, a, g, "acc"); hold(v, g, "brake", 0.5)
+    hold(50, 4, "cruise", 40); v = ramp(50, 72, 0.7, 3, "acc"); hold(70, 5, "cruise", 35)
+    v = ramp(70, 92, 0.6, 4, "acc"); hold(90, 5, "cruise", 35)
+    v = ramp(90, 29, -1.1, 3, "brake"); v = ramp(29, 84, 2.0, 2, "wot"); v = ramp(84, 66, -1.0, 3, "brake"); hold(66, 4, "cruise", 15)
+    v = ramp(66, 29, -1.0, 3, "brake"); ramp(29, 0, -1.8, 0, "idle"); _cycle.extend(L)
+    return _cycle
+
+
+_simlog = {"path": None}
+
+
+def _sim_from_log(t):
+    """Odtwarzanie logu CSV: ostatni odczyt kazdej serii w chwili t (log w petli). None = brak pliku albo RPM."""
+    if _simlog["path"] != SIM_LOG:
+        import cs_csv as CS
+        _simlog.update(path=SIM_LOG, s=None)
+        try:
+            log = CS.open_log(SIM_LOG); s = {}
+            for k, n, h in (("rpm", CS.RPM, "RPM"), ("spd", CS.SPD, "Speed"), ("tps", CS.TPS, "TPS"), ("map", CS.MAP, "MAP"), ("ect", CS.ECT, "ECT"),
+                            ("iat", CS.IAT, "IAT"), ("stft", CS.STFT, "STFT"), ("ltft", CS.LTFT, "LTFT"), ("adv", CS.ADV, "Zaplon"),
+                            ("o2a", CS.O2A, "O2"), ("o2b", CS.O2B, "O2S2"), ("load", CS.LOAD, "Load"), ("volt", CS.VOLT, "Bateria"),
+                            ("fs", CS.FUELSYS_NAME, "Petla")):
+                d = log.get(n) or log.get(CS.HONDA_CSV[h][0])
+                if d and d["t"]:
+                    s[k] = (d["t"], d["v"])
+            if "rpm" in s:
+                _simlog.update(s=s, t0=min(x[0][0] for x in s.values()), t1=max(x[0][-1] for x in s.values()))
+        except Exception:
+            _simlog["s"] = None
+    s = _simlog.get("s")
+    if not s:
+        return None
+    x = _simlog["t0"] + t % max(_simlog["t1"] - _simlog["t0"], 1.0)
+    import bisect
+    return {k: v[max(bisect.bisect_right(tt, x) - 1, 0)] for k, (tt, v) in s.items()}
+
+
+def sim_state(t):
+    """5.15: stan symulowanego silnika i auta w chwili t [s] - wspolny dla OBD2, protokolu Hondy i napiecia ELM.
+    Zakresy z logow 27-28.12 (plan P6): jalowy 750-850 rpm i MAP 27-29, jazda 1600-2500 rpm i MAP 35-50, pelny gaz MAP 93-97."""
+    import power_calc as P
+    lo, hi = SIM_TPS; sn = lambda p, f=0.0: math.sin(2 * math.pi * t / p + f)
+    off, tps_off = sim_engine_off(t); run = max(0.0, t - SIM_ENGINE_OFF_S); warm = SIM_WARM or bool(SIM_DRIVE)
+    if warm:
+        ect = 80 + 2 * sn(90)
+    else:                                                   # 22 -> 39 C w 1. minucie, 80 C po 7 min, 83 i termostat -> 78 C
+        pts = ((0, 22), (60, 39), (426, 80), (520, 83), (580, 78), (1e9, 78))
+        ect = next(a + (b - a) * (run - x) / (y - x) for (x, a), (y, b) in zip(pts, pts[1:]) if run <= y)
+    s = {"off": off, "ect": ect, "iat": 15 if warm else 14 + 7 * math.cos(math.pi * min(run, 600) / 600), "ltft": 4.7, "baro": SIM_BARO_KPA}
+    if off:
+        s.update(rpm=0.0, spd=0.0, tps=tps_off, map=SIM_BARO_KPA, adv=0.0, stft=0.0, o2a=0.45, o2b=0.45, volt=12.0, fs=1, load=0.0, st="off")
+        return s
+    s["volt"] = 14.15 + 0.15 * sn(17); st = "idle"
+    if SIM_DRIVE:
+        rpm, spd, tps, mp = sim_drive(SIM_DRIVE, t)
+        st = "wot" if tps > 80 else "idle" if rpm < 1000 else "brake" if tps < 12 else "acc" if tps > 30 else "cruise"
+    else:
+        L = _sim_cycle(); spd, g, st = L[int(run / 0.1) % len(L)]
+        idle = 800 + 45 * sn(3.1) + (400 * (60 - ect) / 40 if ect < 60 else 0)
+        rpm = spd / P.GEARS[g - 1] * 1000 if g else idle
+        if g == 1:
+            rpm = max(rpm, 2000)                            # sprzeglo przy ruszaniu
+        w = 0.5 + 0.5 * sn(7.3, 1)
+        tps, mp = {"idle": (lo, 28 + sn(4)), "acc": (32 + 34 * w, 55 + 32 * w), "cruise": (14 + (spd - 45) / 45 * 12 + 2 * w, 35 + (spd - 45) / 45 * 11 + 3 * w),
+                   "wot": (hi, 96 - 2.5 * rpm / 6000), "brake": (lo, 15 + 12 * min(max((3000 - rpm) / 1700, 0), 1))}[st]
+    cut = st == "brake" and rpm > 1300
+    adv = {"idle": 12 + sn(5), "acc": 18 + 10 * (1 - (mp - 50) / 40), "cruise": 23 + 3 * sn(6), "wot": 15 + 15 * min(max((rpm - 2000) / 4000, 0), 1),
+           "brake": 10 + 15 * min(max((rpm - 1300) / 1700, 0), 1)}[st]
+    o2 = (t * 0.8) % 1                                      # sonda przed katalizatorem przelacza ok. 0,8 raza na sekunde
+    s.update(rpm=rpm, spd=spd, tps=tps, map=mp, adv=adv, fs=4 if cut or st == "wot" else 2, load=min(100.0, mp / SIM_BARO_KPA * 100 * 0.95), st=st,
+             stft=0.0 if cut or st == "wot" else 5 + 9 * sn(8) + 5 * sn(2.7), o2a=0.02 if cut else 0.88 if st == "wot" else (0.8 if o2 < 0.5 else 0.08),
+             o2b=0.1 if cut else 0.74 + 0.06 * sn(11))
+    if SIM_LOG and not SIM_DRIVE:
+        x = _sim_from_log(run)
+        if x:
+            s.update(x); s["off"] = s["rpm"] < 50; s["st"] = "log"
+    return s
 
 
 def sim_ecu(req, t):
     """Symulowane ECU podobne do D16Y7: zwraca dane odpowiedzi (bez naglowka i sumy) albo None."""
-    if True:
-        rpm = 800 + 1500 * (1 + math.sin(t / 3)); mode = req[0]; resp = None
-        spd, tps, mapk = rpm / 50, 10.98, 30 + rpm / 60
-        if SIM_DRIVE:
-            rpm, spd, tps, mapk = sim_drive(SIM_DRIVE, t)
-        off, tps_off = sim_engine_off(t)
-        if off:
-            rpm, spd, tps, mapk = 0.0, 0, tps_off, SIM_BARO_KPA
-        if mode == 0x01 and len(req) == 2:
-            pid = req[1]
-            if pid == 0x00:
-                mask = 0
-                for p in SIM_SUPPORTED:
-                    mask |= 1 << (32 - p)
-                resp = bytes([0x41, 0]) + mask.to_bytes(4, "big")
-            else:
-                vals = {0x01: [0x81 if SIM_DTC else 0x00, 0x07, 0x65, 0x00], 0x03: [0x02, 0x00], 0x04: [60], 0x05: [134],
-                        0x06: [int(128 + 6 * math.sin(t))], 0x07: [134], 0x0B: [int(mapk)],
-                        0x0C: list(int(rpm * 4).to_bytes(2, "big")), 0x0D: [int(spd)], 0x0E: [150],
-                        0x0F: [60], 0x11: [int(round(tps * 2.55))], 0x13: [0x03], 0x14: [int(15 + 155 * ((t * 1.3) % 1)), 0xFF],
-                        0x15: [172, 0xFF], 0x1C: [0x01]}
-                if pid in vals:
-                    resp = bytes([0x41, pid] + vals[pid])
-        elif mode in (0x03, 0x07):
-            dt = SIM_DTC[0] if SIM_DTC else 0
-            resp = bytes([0x43, dt >> 8, dt & 0xFF, 0, 0, 0, 0]) if mode == 0x03 else bytes([0x47, 0, 0, 0, 0, 0, 0])
-        elif mode in (0x21, 0x22, 0x1A, 0x10, 0x27, 0x3E):
-            resp = bytes([0x7F, mode, 0x11])            # symulacja: serwis nieobslugiwany (prawdziwe ECU moze milczec)
-        elif mode == 0x04:
-            SIM_DTC.clear(); resp = bytes([0x44])
-        elif mode == 0x02 and len(req) == 3 and SIM_DTC:
-            resp = bytes([0x42, 0x02, req[2], 0x01, 0x33]) if req[1] == 0x02 else (
-                bytes([0x42, 0x05, req[2], 134]) if req[1] == 0x05 else (
-                bytes([0x42, 0x0C, req[2], 0x0C, 0x80]) if req[1] == 0x0C else None))
-        return resp
+    mode = req[0]; resp = None; b = lambda x: min(max(int(round(x)), 0), 255)
+    if mode == 0x01 and len(req) == 2:
+        pid = req[1]
+        if pid == 0x00:
+            mask = 0
+            for p in SIM_SUPPORTED:
+                mask |= 1 << (32 - p)
+            return bytes([0x41, 0]) + mask.to_bytes(4, "big")
+        s = sim_state(t); trim = lambda x: b(128 + x * 1.28)
+        vals = {0x01: [0x81 if SIM_DTC else 0x00, 0x07, 0x65, 0x00], 0x03: [b(s["fs"]), 0x00], 0x04: [b(s["load"] * 2.55)], 0x05: [b(s["ect"] + 40)],
+                0x06: [trim(s["stft"])], 0x07: [trim(s["ltft"])], 0x0B: [b(s["map"])],
+                0x0C: list(min(int(s["rpm"] * 4), 65535).to_bytes(2, "big")), 0x0D: [b(s["spd"] - 0.5)], 0x0E: [b((s["adv"] + 64) * 2)],
+                0x0F: [b(s["iat"] + 40)], 0x11: [b(s["tps"] * 2.55)], 0x13: [0x03], 0x14: [b(s["o2a"] * 200), 0xFF],
+                0x15: [b(s["o2b"] * 200), 0xFF], 0x1C: [0x01]}
+        if pid in vals:
+            resp = bytes([0x41, pid] + vals[pid])
+    elif mode in (0x03, 0x07):
+        dt = SIM_DTC[0] if SIM_DTC else 0
+        resp = bytes([0x43, dt >> 8, dt & 0xFF, 0, 0, 0, 0]) if mode == 0x03 else bytes([0x47, 0, 0, 0, 0, 0, 0])
+    elif mode in (0x21, 0x22, 0x1A, 0x10, 0x27, 0x3E):
+        resp = bytes([0x7F, mode, 0x11])            # symulacja: serwis nieobslugiwany (prawdziwe ECU moze milczec)
+    elif mode == 0x04:
+        SIM_DTC.clear(); resp = bytes([0x44])
+    elif mode == 0x02 and len(req) == 3 and SIM_DTC:
+        resp = bytes([0x42, 0x02, req[2], 0x01, 0x33]) if req[1] == 0x02 else (
+            bytes([0x42, 0x05, req[2], 134]) if req[1] == 0x05 else (
+            bytes([0x42, 0x0C, req[2], 0x0C, 0x80]) if req[1] == 0x0C else None))
+    return resp
 
 SIM_ECU = "P2E"             # "P2E" (jak skan 27.12) albo "P2P" (jak 2000 Civic EX z projektu hon-diy-data)
+_sim_temp = {}
+
+
+def _honda_temp_raw(c):
+    """temperatura [C] -> bajt Hondy (odwrotnosc _honda_temp, z tabeli)."""
+    c = int(round(c))
+    if c not in _sim_temp:
+        _sim_temp[c] = min(range(8, 248), key=lambda x: abs(_honda_temp(x) - c))
+    return _sim_temp[c]
 
 
 def sim_honda_mem(t):
-    """Symulowana tablica danych ECU (00..FF). Stale bajty jak w skanie z 27.12.2026 (P2E?) albo w P2P z hon-diy-data."""
-    rpm = 800 + 1500 * (1 + math.sin(t / 3)); m = bytearray(0x100); dr = None
-    if SIM_DRIVE:
-        dr = sim_drive(SIM_DRIVE, t); rpm = dr[0]
-    v = int(rpm * 4); m[0], m[1] = v >> 8, v & 0xFF
-    m[2] = int(rpm / 50); m[0x08] = 0x04 | (0x08 if (t % 20) > 16 else 0)
+    """Symulowana tablica danych ECU (00..FF). Stale bajty jak w skanie z 27.12.2026 (P2E?) albo w P2P z hon-diy-data;
+    5.15: wartosci zmienne z sim_state, te same co w OBD2."""
+    s = sim_state(t); m = bytearray(0x100); b = lambda x: min(max(int(round(x)), 0), 255); rpm = s["rpm"]
+    v = min(int(rpm * 4), 65535); m[0], m[1] = v >> 8, v & 0xFF
+    m[2] = b(s["spd"] - 0.5); m[0x08] = 0x04 | (0x08 if (t % 20) > 16 else 0)
     m[0x0B] = 0x41 | (0x02 if (t % 20) > 10 else 0); m[0x0C] = 0xA1; m[0x0F] = 0x01
-    m[0x10] = 0x30; m[0x11] = 0xAD; m[0x12] = int((30 + rpm / 60 + 5) / 0.716); m[0x13] = 0x91
-    m[0x14] = 0x1C + int(10 * (1 + math.sin(t / 3))); m[0x15] = int(5 + 40 * ((t * 1.3) % 1)); m[0x17] = 0x95
-    m[0x18] = 0x67; m[0x19] = m[0x1C] = 0xA0 - (36 if (t % 20) > 10 else 0); m[0x20] = 128 + int(6 * math.sin(t)); m[0x22] = 0x86
-    inj = int((2.5 + rpm / 1500) * 250); m[0x24], m[0x25] = inj >> 8, inj & 0xFF
-    m[0x26] = 0x6D + int(4 * math.sin(t / 2)); m[0x28] = 0x21; m[0x29] = 0x30
+    m[0x10] = _honda_temp_raw(s["ect"]); m[0x11] = _honda_temp_raw(s["iat"]); m[0x12] = b((s["map"] + 5) / 0.716); m[0x13] = b((s["baro"] + 5) / 0.716)
+    m[0x14] = b(s["tps"] * 2.55); m[0x15] = b(s["o2a"] * 51.3); m[0x17] = b(s["volt"] * 10.45)
+    m[0x18] = 0x67; m[0x19] = m[0x1C] = 0xA0 - (36 if (t % 20) > 10 else 0); m[0x20] = b(128 + s["stft"] * 1.28); m[0x22] = b(128 + s["ltft"] * 1.28)
+    inj = 0 if s["off"] or s["fs"] == 4 and s["tps"] < 15 else int(min(max(0.6 + s["map"] * 0.115, 1.5), 20) * 250); m[0x24], m[0x25] = inj >> 8, inj & 0xFF
+    m[0x26] = b(s["adv"] * HV["ign_div"] + HV["ign_off"]); m[0x28] = 0x21; m[0x29] = 0x30
     m[0x32:0x3B] = bytes.fromhex("2D37002D072D191919")
     m[0x76], m[0x77] = 0x0A, 0x78; m[0x78:0x80] = bytes.fromhex("0096070404000300"); m[0x3C] = 0xFF
     if SIM_ECU == "P2P":
         m[0x78:0x80] = bytes.fromhex("10990A0424000301"); m[0x3C] = 0x01; m[0x08] |= 0x80; m[0x0A] = 0x90; m[0x0C] = 0x01
-    m[0x9A] = 0x02; m[0x9C] = 60; m[0xA0] = 0x26
-    if dr:
-        m[2] = int(dr[1]); m[0x12] = int((dr[3] + 5) / 0.716); m[0x14] = int(round(dr[2] * 2.55))
-    off, tps_off = sim_engine_off(t)
-    if off:
-        m[0], m[1], m[2] = 0, 0, 0; m[0x12] = int((SIM_BARO_KPA + 5) / 0.716); m[0x14] = int(round(tps_off * 2.55))
-        m[0x17] = 0x80                                     # ok. 12,2 V bez ladowania
+    m[0x9A] = b(s["fs"]); m[0x9C] = b(s["load"] * 2.55); m[0xA0] = b(s["o2b"] * 51.3)
     return m
 
 
@@ -996,8 +1106,9 @@ def configure(cfg):
     PROFILE["set"] = str(cfg.get("ecu_profile", "auto")).upper() if str(cfg.get("ecu_profile", "auto")).upper() in ("P2E", "P2P") else "AUTO"
     if cfg.get("ecu_detected") in ("P2E", "P2P"):
         PROFILE["detected"] = cfg["ecu_detected"]
-    global SIM_ENGINE_OFF_S                                 # 5.11: symulator - silnik zgaszony przez pierwsze N s po polaczeniu
+    global SIM_ENGINE_OFF_S, SIM_WARM, SIM_LOG              # 5.11: symulator - silnik zgaszony przez pierwsze N s po polaczeniu
     SIM_ENGINE_OFF_S = num("sim_engine_off_s", 0.0, 0.0, 3600.0)
+    SIM_FAULT[0] = bool(cfg.get("sim_fault")); SIM_WARM = bool(cfg.get("sim_warm")); SIM_LOG = str(cfg.get("sim_log") or "")
 
 
 # ------------------------------------------------------------------ profil ECU (P2E / P2P), flagi, identyfikator

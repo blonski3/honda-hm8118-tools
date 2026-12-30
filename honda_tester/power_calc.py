@@ -5,8 +5,10 @@ Moc wszedzie w KM, moment w Nm. Dwie niezalezne metody:
      moc = paliwo * 43 kJ/g * 0.40 - tarcie (FMEP) - pompowanie (105 kPa - MAP).
   2) z rozpedzania auta (road_dyno): moc na kolach = (masa * d * a + toczenie + powietrze) * v; moc silnika = moc na kolach
      / (1 - straty napedu). Predkosc liczona z RPM i przelozenia (dokladniej niz PID 0D co 1 km/h).
-Porownanie na trasie 27.12.2026 (3. bieg, 1800-3480 rpm, pelny gaz): roznica metod do ok. 10 %.
-Przepustnica: w logach surowa skala PID 0111 (u Hondy ok. 11-93 %). Do analiz pelna skala 0-100 % z kalibracji
+Zgodnosc metod (POMIAR, trasa 27.12.2026): w jednym przejezdzie (3. bieg, 1800-3480 rpm) roznica do ok. 10 %, ale srednio
+w szesciu przejazdach od -12 do +11 %, a w pojedynczych punktach od -25 do +28 %. Jeden przejazd to za malo - 5.15 mierzy pary
+w obie strony (dyno_result), podaje zakres i ocene A/B/C.
+Przepustnica: w logach surowa skala PID 0111 (u Hondy ok. 11-92 %). Do analiz pelna skala 0-100 % z kalibracji
 (min = pedal puszczony, max = pedal w podlodze; kalibracja przed uruchomieniem silnika) i pole otwarcia okraglej tarczy 1 - cos(kat).
 Opony 185/60 R14 -> obwod kola (geometryczny) do przelozen calkowitych.
 Nie zalezy od innych plikow projektu (testowalne osobno).
@@ -28,9 +30,10 @@ RATED_PS, RATED_RPM, RATED_NM, RATED_NM_RPM = 106.0, 6200, 140.0, 4600
 VE_TAB = [(600, 0.60), (1000, 0.66), (1500, 0.74), (2500, 0.84), (3500, 0.90), (4600, 0.93), (5500, 0.90),
           (6200, 0.86), (7000, 0.78)]
 # masa: Civic EJ6 sedan DX, manual - masa wlasna 2319 lb = 1052 kg (dane USA) + 90 kg kierowca = ok. 1150 kg
-CFG = {"inj_ccmin": 190.0, "ve_scale": 1.0, "fuel_corr": 1.0, "tps_min": 11.0, "tps_max": 93.0,
+CFG = {"inj_ccmin": 190.0, "ve_scale": 1.0, "fuel_corr": 1.0, "tps_min": 11.0, "tps_max": 92.2,
        "car_mass": 1150.0, "car_cda": 0.62, "car_crr": 0.012, "drive_loss": 13.0,
        "map_ref": 101.3}     # map_ref: MAP przy zgaszonym silniku z ostatniej kalibracji [kPa] = cisnienie atmosferyczne sesji     # masa z kierowca [kg], Cd*A [m2], toczenie, straty [%]
+CFG_RHO = 1.204           # kg/m3 powietrze przy 20 C i 101,3 kPa (symulator, opory gdy brak temperatury)
 TYRE = "185/60R14"
 TPS_ANGLE = 90.0          # obrot tarczy od zamknietej do pelnego otwarcia [deg] - HIPOTEZA (nie zmierzone dla D16Y7)
 # profile silnika. VE dobrane do mocy i momentu katalogowego przy MAP 100 kPa i 25 C - szacunek.
@@ -64,7 +67,7 @@ LTFT_HOLD = 1e9                                           # LTFT w CSV tylko z o
 
 def configure(cfg):
     """Ustawienia z kkl_gui_config.json (klucze jak w CFG + engine)."""
-    global VE_TAB, ENGINE, RATED_PS, RATED_RPM, RATED_NM, RATED_NM_RPM, TYRE, WHEEL_K
+    global VE_TAB, ENGINE, RATED_PS, RATED_RPM, RATED_NM, RATED_NM_RPM, TYRE, WHEEL_K, GEARS
     ENGINE = cfg.get("engine") if cfg.get("engine") in ENGINES else "D16Y7"
     VE_TAB = ENGINES[ENGINE]["ve"]; RATED_PS, RATED_RPM, RATED_NM, RATED_NM_RPM = ENGINES[ENGINE]["rated"]
     for k, dv in list(CFG.items()):
@@ -79,7 +82,13 @@ def configure(cfg):
                       ("tps_min", 0, 40), ("tps_max", 40, 100), ("map_ref", 60, 110)):
         CFG[k] = min(max(CFG[k], lo), hi)
     if CFG["tps_max"] - CFG["tps_min"] < 30:                # bledna kalibracja - wartosci z logow 27.12
-        CFG["tps_min"], CFG["tps_max"] = 11.0, 93.0
+        CFG["tps_min"], CFG["tps_max"] = 11.0, 92.2
+    g = cfg.get("gears")                                    # 5.15: przelozenia z bazy auta (kalibracja z logu)
+    try:
+        g = tuple(float(x) for x in g or GEARS_DEF)
+        GEARS = g if len(g) == 5 and all(3 < a < 60 for a in g) and all(a < b for a, b in zip(g, g[1:])) else GEARS_DEF
+    except (TypeError, ValueError):
+        GEARS = GEARS_DEF
     c = tyre_circ(cfg.get("tyre", TYRE))
     if c:
         TYRE = str(cfg.get("tyre", TYRE)).upper().replace(" ", ""); WHEEL_K = c * 60.0
@@ -168,13 +177,13 @@ def fmep_kpa(rpm):
 CUT_MAP_KPA = 22.0
 
 
-def estimate(rpm, map_kpa, iat_c=None, speed=None, tft=0.0, fs=None, closed=None, wot=False, patm=None):
+def estimate(rpm, map_kpa, iat_c=None, speed=None, tft=0.0, fs=None, closed=None, wot=False, patm=None, vs=None):
     """Zwraca dict (air g/s, fuel g/s, lph, l100, idc %, ps = moc KM, nm, afr, cut) albo None, gdy brak danych / silnik stoi."""
     if rpm is None or map_kpa is None or rpm < 300 or map_kpa <= 0:
         return None
     t_k = (25.0 if iat_c is None else float(iat_c)) + 273.15
     rho = map_kpa * 1000.0 / (R_AIR * t_k)                       # kg/m3 = g/L
-    air = ve(rpm) * CFG["ve_scale"] * DISP_L * rpm / 120.0 * rho  # g/s
+    air = ve(rpm) * (vs or CFG["ve_scale"]) * DISP_L * rpm / 120.0 * rho  # g/s
     fs = None if fs is None else int(fs)
     cut = bool(closed) and rpm > 1300 and (fs == 4 or (fs is None and map_kpa < CUT_MAP_KPA))
     if cut:
@@ -382,7 +391,8 @@ FORMULAS = (
 
 
 # ------------------------------------------------------------------ hamownia drogowa i przyspieszenie
-GEARS = (7.8, 14.2, 22.3, 29.0, 37.6)      # km/h na 1000 rpm, zmierzone na trasie 27.12.2026
+GEARS_DEF = (7.8, 14.2, 22.5, 29.0, 37.8)  # km/h na 1000 rpm: biegi 1-2 z trasy 27.12, biegi 3-5 z logu 30.12.2026
+GEARS = GEARS_DEF
 WHEEL_K = 108.9                            # km/h na 1000 rpm przy przelozeniu 1:1: opona 185/60 R14, obwod 1.815 m (configure)
 
 
@@ -406,6 +416,15 @@ def _interp(t, ts, vs):
         if t <= t1:
             return v0 + (v1 - v0) * (t - t0) / max(t1 - t0, 1e-9)
     return vs[-1]
+
+
+def _mono(x, y):
+    """(x rosnace, y) - do odczytania czasu z obrotow."""
+    a, b = [], []
+    for p, q in zip(x, y):
+        if not a or p > a[-1]:
+            a.append(p); b.append(q)
+    return a, b
 
 
 def gear_from(k):
@@ -464,23 +483,25 @@ def road_dyno(rpm, spd, mapp=None, iat=None, tft=0.0, gear=None, step=50.0, patm
             ps = max(0.0, f * v / 735.5 / (1 - loss)); pm = None
             if mapp and mapp[0]:
                 e = estimate(b, _interp(t, *mapp), iat, None, tft, 4, False, True, patm); pm = e["ps"] if e else None
-            raw.append((b, ps, pm))
+            raw.append((b, ps, pm, acc))
         t += max(dt / 2, 0.05)
     if len(raw) < 3:
         return None
-    raw.sort(); pts = []; r = math.ceil(raw[0][0] / step) * step; win = max(160.0, (raw[-1][0] - raw[0][0]) / 14)
+    raw.sort(); pts = []; acs = []; r = math.ceil(raw[0][0] / step) * step; win = max(160.0, (raw[-1][0] - raw[0][0]) / 14)
     while r <= raw[-1][0]:                                  # srednia wazona w oknie obrotow
         ws = [(max(0.0, 1 - abs(x[0] - r) / win), x) for x in raw]; sw = sum(w for w, _ in ws)
         if sw > 0:
             ps = sum(w * x[1] for w, x in ws) / sw
             mm = [(w, x[2]) for w, x in ws if x[2] is not None and w > 0]
             pm = sum(w * x for w, x in mm) / sum(w for w, _ in mm) if mm else None
-            pts.append((r, ps, ps * 7023.5 / r, pm))
+            pts.append((r, ps, ps * 7023.5 / r, pm)); acs.append(sum(w * x[3] for w, x in ws) / sw)
         r += step
     if not pts:
         return None
     bp = max(pts, key=lambda x: x[1]); bn = max(pts, key=lambda x: x[2])
-    return {"gear": g, "k": k, "pts": pts, "dur": tt[-1] - tt[0], "n": len(tt), "ps": bp[1], "ps_rpm": bp[0], "nm": bn[2], "nm_rpm": bn[0],
+    mt, mv = mapp if mapp and mapp[0] else ([], [])
+    return {"acc": acs, "delta": delta, "rho": rho, "iat": iat, "tft": tft, "patm": patm, "map": [(r, _interp(_interp(r, *_mono(rv, tt)), mt, mv)) for r, *_ in pts] if mt else [],
+            "gear": g, "k": k, "pts": pts, "dur": tt[-1] - tt[0], "n": len(tt), "ps": bp[1], "ps_rpm": bp[0], "nm": bn[2], "nm_rpm": bn[0],
             "ps_map": max((x[3] for x in pts if x[3] is not None), default=None)}
 
 
@@ -526,6 +547,229 @@ def dyno_reason(log, min_gain=900.0, tps_min=60.0):
     if best < min_gain:
         return f"Pełny gaz był, ale obroty wzrosły najwyżej o {best:.0f} rpm (potrzeba {min_gain:.0f} rpm na jednym biegu). Zacznij od ok. 2000 rpm i trzymaj gaz dłużej."
     return "Było rozpędzanie, ale nie da się rozpoznać biegu albo próbek jest za mało. Jedź na 2. lub 3. biegu bez zmiany biegu i bez ruszania sprzęgłem."
+
+
+# ------------------------------------------------------------------ 5.15: pomiar mocy z para przejazdow, SAE, zakres, ocena
+ECT_MIN = 75.0            # C - ponizej silnik nie jest rozgrzany, przejazd odrzucony
+VAR = {"car_mass": 40.0, "drive_loss": 2.0, "car_crr": 0.002, "grade": 0.005}     # niepewnosc danych do zakresu wyniku
+_n = lambda x, d=1: f"{x:.{d}f}".replace(".", ",")
+
+
+def sae_cf(pd_kpa, t_c):
+    """SAE J1349: cf = 1,18 x (990 / Pd) x pierwiastek((T + 273) / 298) - 0,18. Pd w kPa (MAP odniesienia), bez poprawki na wilgotnosc."""
+    return 1.18 * (990.0 / (pd_kpa * 10.0)) * math.sqrt((t_c + 273.0) / 298.0) - 0.18
+
+
+def run_reject(rp, spd, ect=None, min_gain=900.0):
+    """Dlaczego przejazd nie nadaje sie do pomiaru mocy ("" = dobry). rp, spd: (t, v) obrotow i predkosci."""
+    if ect is not None and ect < ECT_MIN:
+        return f"silnik niedogrzany ({ect:.0f} °C, potrzeba {ECT_MIN:.0f} °C)"
+    if len(rp[0]) < 5:
+        return f"za mało odczytów obrotów ({len(rp[0])})"
+    lo, hi = rp[1][0], max(rp[1])
+    if hi - lo < min_gain:
+        return f"za mały zakres: {lo:.0f}–{hi:.0f} rpm (potrzeba co najmniej {min_gain:.0f} rpm na jednym biegu)"
+    ks = sorted(v / max(_interp(t, *rp), 1) * 1000 for t, v in zip(*spd) if rp[0][0] <= t <= rp[0][-1] and v > 8) if spd else []
+    g = gear_from(ks[len(ks) // 2]) if ks else None
+    if g is None:
+        return "nie da się rozpoznać biegu (ślizgało się sprzęgło albo była zmiana biegu)"
+    if g not in (2, 3):
+        return f"to był {g}. bieg, a pomiar robi się na 2. albo 3. biegu"
+    return ""
+
+
+def _peak(d):
+    bp = max(d["pts"], key=lambda x: x[1]); bn = max(d["pts"], key=lambda x: x[2])
+    d.update(ps=bp[1], ps_rpm=bp[0], nm=bn[2], nm_rpm=bn[0], ps_map=max((x[3] for x in d["pts"] if x[3] is not None), default=None))
+    return d
+
+
+def _half(d, i, pair):
+    """polowa zakresu niepewnosci mocy [KM] w punkcie i: masa, straty, toczenie i (bez pary) nachylenie, zlozone kwadratowo."""
+    r, ps = d["pts"][i][0], d["pts"][i][1]; v = GEARS[d["gear"] - 1] * r / 3600.0; q = v / 735.5 / (1 - CFG["drive_loss"] / 100.0); m = CFG["car_mass"]
+    x = [VAR["car_mass"] * (d["delta"] * d["acc"][i] + 9.81 * CFG["car_crr"]) * q, ps * VAR["drive_loss"] / (100.0 - CFG["drive_loss"]),
+         m * 9.81 * VAR["car_crr"] * q, 0.0 if pair else m * 9.81 * VAR["grade"] * q]
+    return math.sqrt(sum(a * a for a in x))
+
+
+def dyno_pairs(runs):
+    """Pary kolejnych przejazdow w przeciwne strony ("dir" +1 / -1), ten sam bieg, co najmniej 700 rpm wspolnego zakresu."""
+    out = []; i = 0
+    while i + 1 < len(runs):
+        a, b = runs[i], runs[i + 1]
+        if a.get("dir") and b.get("dir") and a["dir"] == -b["dir"] and a["gear"] == b["gear"]:
+            ra, rb = {p[0]: j for j, p in enumerate(a["pts"])}, {p[0]: j for j, p in enumerate(b["pts"])}
+            c = sorted(set(ra) & set(rb))
+            if len(c) > 1 and c[-1] - c[0] >= 700:
+                pts, acc, sl = [], [], []
+                for r in c:
+                    p, q = a["pts"][ra[r]], b["pts"][rb[r]]; ps = (p[1] + q[1]) / 2; v = GEARS[a["gear"] - 1] * r / 3600.0
+                    pts.append((r, ps, ps * 7023.5 / r, None if p[3] is None or q[3] is None else (p[3] + q[3]) / 2))
+                    acc.append((a["acc"][ra[r]] + b["acc"][rb[r]]) / 2)
+                    sl.append((q[1] - p[1]) * 735.5 * (1 - CFG["drive_loss"] / 100) / v / (2 * CFG["car_mass"] * 9.81) * 100)
+                sl.sort(); out.append(_peak({"pts": pts, "acc": acc, "delta": a["delta"], "gear": a["gear"], "slope": sl[len(sl) // 2],
+                                             "n": a["n"] + b["n"], "dur": a["dur"] + b["dur"], "of": (a, b)}))
+                i += 2; continue
+        i += 1
+    return out
+
+
+def dyno_result(runs, amb=None, patm=None):
+    """Wynik pomiaru mocy z przejazdow: srednia z par w obie strony (albo najlepszy pojedynczy), moc silnika i na kolach,
+    zakres, wartosci skorygowane do SAE J1349 (gdy podano temperature otoczenia) i ocena A / B / C z powodami."""
+    if not runs:
+        return None
+    pairs = dyno_pairs(runs); why = []
+    if pairs:
+        g = max(pairs, key=lambda d: d["pts"][-1][0] - d["pts"][0][0]); ps_ = [q for q in pairs if q["gear"] == g["gear"]]
+        c = sorted(set.intersection(*({p[0] for p in q["pts"]} for q in ps_))); d = dict(g)
+        if len(ps_) > 1 and len(c) > 1 and c[-1] - c[0] >= 0.7 * (g["pts"][-1][0] - g["pts"][0][0]):
+            ix = [{p[0]: j for j, p in enumerate(q["pts"])} for q in ps_]; mean = lambda xs: None if any(x is None for x in xs) else sum(xs) / len(xs)
+            d["pts"] = [(r,) + tuple(mean([q["pts"][k[r]][j] for q, k in zip(ps_, ix)]) for j in (1, 2, 3)) for r in c]
+            d["acc"] = [mean([q["acc"][k[r]] for q, k in zip(ps_, ix)]) for r in c]; d["n"] = sum(q["n"] for q in ps_); d["dur"] = sum(q["dur"] for q in ps_); _peak(d)
+            d["repeat"] = (max(q["ps"] for q in ps_) - min(q["ps"] for q in ps_)) / 2
+        d["n_pairs"] = len(ps_)
+    else:
+        d = dict(max(runs, key=lambda d: (round((d["pts"][-1][0] - d["pts"][0][0]) / 500), d["ps"]))); d["n_pairs"] = 0
+    pair = bool(pairs); d["pair"] = pair; rep = d.get("repeat", 0.0)
+    d["half"] = [math.hypot(_half(d, i, pair), rep) for i in range(len(d["pts"]))]
+    at = lambda r: next(i for i, p in enumerate(d["pts"]) if p[0] == r)
+    d["ps_pm"] = d["half"][at(d["ps_rpm"])]; d["nm_pm"] = d["half"][at(d["nm_rpm"])] * 7023.5 / d["nm_rpm"]
+    d["ps_w"] = d["ps"] * (1 - CFG["drive_loss"] / 100.0)
+    rng = d["pts"][-1][0] - d["pts"][0][0]; dt = d["dur"] / max(d["n"] - 1, 1)
+    if not pair:
+        why.append("przejazd tylko w jedną stronę: 1 % nachylenia to przy 85 km/h ok. 3,6 KM błędu")
+    if rng < 2500:
+        why.append(f"wąski zakres obrotów ({d['pts'][0][0]:.0f}–{d['pts'][-1][0]:.0f} rpm)")
+    if dt > 0.45:
+        why.append(f"rzadkie odczyty (co {_n(dt, 2)} s)")
+    if pair and abs(d["slope"]) > 2:
+        why.append(f"duża różnica między kierunkami (jak {_n(abs(d['slope']))} % nachylenia albo wiatr)")
+    if any(r.get("ect") is None for r in runs):
+        why.append("nie wiadomo, czy silnik był rozgrzany")
+    d["grade"] = "C" if not pair else "A" if not why else "B"; d["why"] = why
+    d["top"] = d["ps_rpm"] >= d["pts"][-1][0] - 100 and d["ps_rpm"] < RATED_RPM - 300      # moc rosla do konca zakresu
+    d["pd"] = p_atm(patm); d["amb"] = amb; d["cf"] = None
+    if amb is not None:
+        d["cf"] = cf = sae_cf(d["pd"], amb); d["ps_c"], d["nm_c"] = d["ps"] * cf, d["nm"] * cf
+        if not 0.93 <= cf <= 1.07:
+            why.append(f"współczynnik SAE {_n(cf, 3)} poza zakresem normy 0,93–1,07")
+    return d
+
+
+def dyno_lines(d):
+    """Wynik pomiaru mocy jako linie tekstu."""
+    L = [f"Moc silnika {d['ps']:.0f} KM ± {d['ps_pm']:.0f} przy {d['ps_rpm']:.0f} rpm · moment {d['nm']:.0f} Nm ± {d['nm_pm']:.0f} przy {d['nm_rpm']:.0f} rpm (zmierzone)",
+         f"Moc na kołach {d['ps_w']:.0f} KM (straty napędu {CFG['drive_loss']:g} %)"]
+    if d["cf"]:
+        L.append(f"Skorygowane SAE J1349: {d['ps_c']:.0f} KM, {d['nm_c']:.0f} Nm (× {_n(d['cf'], 3)}; {d['pd'] * 10:.0f} mbar, {d['amb']:g} °C, bez wilgotności)")
+    else:
+        L.append("Bez korekty SAE: nie wpisano temperatury na zewnątrz")
+    L.append(f"Ocena {d['grade']}: " + ("para przejazdów w obie strony, szeroki zakres, gęste odczyty" if not d["why"] else "; ".join(d["why"])))
+    if d["pair"]:
+        L.append(f"Pary: {d['n_pairs']} · różnica kierunków odpowiada nachyleniu ok. {_n(abs(d['slope']))} %")
+    if d["top"]:
+        L.append(f"Moc rosła do końca zakresu ({d['pts'][-1][0]:.0f} rpm), więc to nie jest moc maksymalna silnika.")
+    if d.get("ps_map"):
+        L.append(f"Dla porównania z MAP: {d['ps_map']:.0f} KM (osobna metoda, nie wchodzi do wyniku)")
+    return L
+
+
+def ve_proposal(runs, res):
+    """Skala VE, przy ktorej moc z MAP zgadza sie srednio z moca z pary przejazdow (od 2500 rpm). None, gdy brak MAP albo ocena gorsza niz A."""
+    if not res or res["grade"] != "A":
+        return None
+    use = [r for q in dyno_pairs(runs) if q["gear"] == res["gear"] for r in q["of"] if r.get("map")]
+    P0 = {p[0]: p[1] for p in res["pts"] if p[0] >= 2500}
+    rows = [(r, m, d["iat"], d["tft"], d["patm"]) for d in use for r, m in d["map"] if r in P0 and m]
+    if len(rows) < 10:
+        return None
+    goal = sum(P0[r[0]] for r in rows); lo, hi = 0.5, 1.5
+    f = lambda s: sum(estimate(r, m, i, None, t, 4, False, True, pa, s)["ps"] for r, m, i, t, pa in rows)
+    if not f(lo) < goal < f(hi):
+        return None
+    for _ in range(30):
+        x = (lo + hi) / 2
+        lo, hi = (x, hi) if f(x) < goal else (lo, x)
+    return round((lo + hi) / 2, 3)
+
+
+def gears_from_log(log, min_n=15):
+    """Przelozenia z logu: {bieg: (km/h na 1000 rpm, liczba probek)}. Mediana z probek przy ustalonych obrotach."""
+    lg = _view(log)
+    if RPM not in lg or SPD not in lg:
+        return {}
+    rt, rv = lg[RPM]["t"], lg[RPM]["v"]; g = {}; j = 0
+    for t, v in zip(lg[SPD]["t"], lg[SPD]["v"]):
+        j = max(bisect.bisect_right(rt, t) - 1, 0)
+        if v < 15 or j + 1 >= len(rt) or rt[j] > t or rt[j + 1] - rt[j] > 3 or rv[j] < 1100 or abs(rv[j + 1] / max(rv[j], 1) - 1) > 0.04:
+            continue
+        k = v / _interp(t, rt[j:j + 2], rv[j:j + 2]) * 1000; n = min(range(5), key=lambda i: abs(GEARS[i] / k - 1))
+        if abs(GEARS[n] / k - 1) <= 0.06:
+            g.setdefault(n + 1, []).append(k)
+    return {n: (round(sorted(x)[len(x) // 2], 1), len(x)) for n, x in sorted(g.items()) if len(x) >= min_n}
+
+
+# ------------------------------------------------------------------ 5.15: wybieg (opory toczenia i powietrza)
+COAST = (90.0, 50.0)      # km/h
+COAST_DELTA = 1.03        # masy wirujace na luzie: tylko kola - HIPOTEZA
+
+
+def coast_fit(t, v):
+    """Wybieg na luzie: dopasowanie v(t) rozwiazania m d a = -(m g Crr + 1/2 rho CdA v^2). t [s], v [km/h].
+    Zwraca (A, B): opoznienie A + B v^2 [m/s2], albo None. Predkosc z ECU jest co 1 km/h, dlatego dopasowany jest caly przebieg."""
+    q = [(a, b / 3.6) for a, b in zip(t, v) if COAST[1] - 3 <= b <= COAST[0]]
+    if len(q) < 12 or q[-1][0] - q[0][0] < 8:
+        return None
+    t0 = q[0][0]; q = [(a - t0, b) for a, b in q]; T = q[-1][0]
+    def model(x, p):
+        A, B, v0 = p; s = math.sqrt(A * B); return math.sqrt(A / B) * math.tan(math.atan(v0 * math.sqrt(B / A)) - s * x)
+    p = [0.12, 0.0004, q[0][1]]; best = None
+    for _ in range(60):
+        r = [b - model(a, p) for a, b in q]; e = sum(x * x for x in r); J = []
+        for i in range(3):
+            h = max(abs(p[i]) * 1e-4, 1e-9); pp = list(p); pp[i] += h; J.append([(model(a, pp) - model(a, p)) / h for a, _ in q])
+        M = [[sum(x * y for x, y in zip(J[i], J[j])) for j in range(3)] + [sum(x * y for x, y in zip(J[i], r))] for i in range(3)]
+        for i in range(3):
+            M[i][i] *= 1 + 1e-6
+        for i in range(3):                                  # eliminacja Gaussa 3 x 3
+            k = max(range(i, 3), key=lambda z: abs(M[z][i])); M[i], M[k] = M[k], M[i]
+            if abs(M[i][i]) < 1e-18:
+                return best
+            for z in range(3):
+                if z != i:
+                    f = M[z][i] / M[i][i]; M[z] = [x - f * y for x, y in zip(M[z], M[i])]
+        d = [M[i][3] / M[i][i] for i in range(3)]; s = 1.0
+        while s > 1e-3:
+            n = [max(p[0] + s * d[0], 1e-3), max(p[1] + s * d[1], 1e-6), p[2] + s * d[2]]
+            if math.atan(n[2] * math.sqrt(n[1] / n[0])) - math.sqrt(n[0] * n[1]) * T > 0 and sum((b - model(a, n)) ** 2 for a, b in q) <= e:
+                break
+            s /= 2
+        else:
+            break
+        done = max(abs(a - b) / b for a, b in zip(n, p)) < 1e-7; p = n; best = (p[0], p[1])
+        if done:
+            break
+    return best
+
+
+def coast_result(runs, iat=None, patm=None):
+    """runs: [{'fit': (A, B), 'dir': +-1}]. Srednia z par w obie strony -> {'crr', 'cda', 'slope' %, 'pairs', 'ok', 'why'} albo None."""
+    prs = []; i = 0
+    while i + 1 < len(runs):
+        if runs[i]["dir"] == -runs[i + 1]["dir"]:
+            prs.append((runs[i]["fit"], runs[i + 1]["fit"])); i += 2
+        else:
+            i += 1
+    if not prs:
+        return None
+    A = sum(a[0] + b[0] for a, b in prs) / (2 * len(prs)); B = sum(a[1] + b[1] for a, b in prs) / (2 * len(prs))
+    rho = p_atm(patm) * 1000.0 / (R_AIR * ((20.0 if iat is None else iat) + 273.15))
+    r = {"crr": A * COAST_DELTA / 9.81, "cda": 2 * B * COAST_DELTA * CFG["car_mass"] / rho, "pairs": len(prs),
+         "slope": sum(abs(a[0] - b[0]) for a, b in prs) / (2 * len(prs)) * COAST_DELTA / 9.81 * 100}
+    r["why"] = "" if 0.006 <= r["crr"] <= 0.025 and 0.4 <= r["cda"] <= 1.0 else "wynik poza rozsądnym zakresem (Crr 0,006–0,025, Cd·A 0,4–1,0): wiatr, nierówna droga albo hamowanie"
+    r["ok"] = not r["why"]
+    return r
 
 
 ACC_TARGETS = ((0, 50), (0, 60), (0, 80), (0, 100), (60, 100), (80, 120))

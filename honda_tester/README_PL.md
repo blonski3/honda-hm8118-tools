@@ -1,11 +1,12 @@
-# Honda EJ6 tester 5.14
+# Honda EJ6 tester 5.15
 
 Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. Tylko odczyt; kody kasuje się osobnym przyciskiem po potwierdzeniu.
 
 ## Uruchomienie
 1. `start.bat` (instaluje pyserial i matplotlib, uruchamia program). Ręcznie: `py -3.12 -m pip install pyserial matplotlib`, `py -3.12 honda_kline_gui.py`.
 2. Wybierz adapter: **ELM327** (Bluetooth / USB) albo **Kabel KKL**, potem port i **Połącz**. „Skanuj BT” znajdzie adapter ELM.
-3. Bez auta: zaznacz **Symulator**. Działają wszystkie karty, także hamownia i przyspieszenie.
+3. Bez auta: zaznacz **Symulator**. Działają wszystkie karty, także pomiar mocy, wybieg i przyspieszenie.
+4. Nowsza wersja: rozpakuj ją na stary folder. `kkl_gui_config.json` (ustawienia, kalibracja, baza auta) i folder `logs` zostają.
 
 ## Co czyta który adapter
 | | ELM327 | Kabel KKL |
@@ -21,7 +22,18 @@ Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. T
 - **Trasa** – nagrywanie jazdy i raport. **Profil** ustala, co i jak często jest czytane. Znacznik: spacja albo M. Start przy zgaszonym silniku = najpierw odczyt referencyjny MAP (ok. 2 s, nic nie rób) i kalibracja przepustnicy (niebieski pasek: „wciśnij pedał”, potem „puść pedał”; bez reakcji przez 20 s – pominięta).
 - **Logi** – CSV z Car Scannera, Live i Trasy: wykresy z zakresami w tle, analiza, wykresy PNG, hamownia z logu, tabela do Excela.
 - **Czujniki** – lista jak w Car Scannerze: z ECU, wyliczane, Honda, własne i reszta standardu OBD2.
-- **Ustawienia** – adaptery, silnik, masa auta, rzeczy do potwierdzenia, baza danych auta i wzory.
+- **Ustawienia** – grupy: Auto, Adaptery, Trasa i Live, Moc i spalanie, Alarmy, Baza auta, Zaawansowane. Przy każdym polu jest opis i źródło wartości.
+
+## Zmiany w 5.15
+- **Moc i moment** (Testy): przejazdy liczone parami w obie strony, na 2. biegu 2000–6000 rpm albo na 3. do ok. 4000 rpm. Program mówi, czy przejazd jest zaliczony, dlaczego odrzucony i co dalej. Poniżej 75 °C nie liczy. Wynik: moc silnika i osobno na kołach, zakres ±, ocena A / B / C z powodami, pasmo niepewności na wykresie i porównanie z wcześniejszą sesją. Moc z MAP jest obok, nie wchodzi do wyniku.
+- **Zakres ±** liczony z: masa ±40 kg, straty 11–15 %, toczenie ±0,002, a bez pary także nachylenie ±0,5 %.
+- **SAE J1349:** wpisz temperaturę na zewnątrz, a wynik poda też moc skorygowaną (ciśnienie = MAP odniesienia, bez wilgotności).
+- **Wybieg: opory auta** (Testy): na luzie od 90 do 50 km/h w obie strony. Wyznacza Crr i Cd·A, zapis po zgodzie. Opory toczenia są teraz w Ustawieniach.
+- **Skala VE:** po parze z oceną A program proponuje wartość, przy której moc z MAP zgadza się ze zmierzoną. Zmiana tylko po zgodzie.
+- **Baza auta** jest w pliku ustawień i zapisują ją udane testy (data, wersja, adapter, raport). „Wszystkie testy” pomija to, co już wiadomo o tym ECU i adapterze; „także znane testy” robi wszystko. Wpis albo całą bazę można usunąć. Symulator bazy nie zmienia.
+- **Kroki testów:** odczyt MAP osobno od kalibracji przepustnicy, więc MAP jest mierzony zawsze, a pedał tylko, gdy kalibracji nie ma w bazie. Skan pamięci wróci raz, przy pracującym silniku.
+- **Poprawione dane:** przepustnica pełna 92,2 % (własna kalibracja zostaje), przełożenia 22,5 / 29,0 / 37,8, LO alternatora wystąpiło 28.12, LTFT +4,7 %, zgodność metod mocy. „Przełożenia z otwartego logu” liczy je z Twojej jazdy.
+- **Symulator:** realistyczna jazda (bieg jałowy, przyspieszanie, stała prędkość, pełny gaz, hamowanie silnikiem), rozgrzewanie, napięcie, sondy; te same wartości w OBD2 i protokole Hondy. Kod błędu tylko z opcją „symuluj błąd”. Odtwarzanie logu CSV.
 
 ## Zmiany w 5.14
 - **Pokrycie danych:** po otwarciu logu karta Logi pokazuje, ile próbek ma każda seria, co ile sekund i od–do której minuty, oraz ostrzeżenia. „Koniec” jest podawany tylko, gdy odczyt sięga ostatnich 30 s logu; inaczej „ostatni odczyt 63 °C w 1,1 min”. Średnie z krótkich serii mają dopisany zakres.
@@ -84,7 +96,7 @@ Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. T
 - Podsumowanie testów: kalibracja bez wyniku = „pominięto”, nie „wykonano”. Krótsze komunikaty o pominiętej kalibracji.
 
 ## Zmiany w 5.9
-- Hamownia drogowa i przyspieszenie: gaz w oknie i próg pełnego gazu w skali 0–100 % (z kalibracji przepustnicy), nie 11–93 %. W CSV zostaje surowy odczyt.
+- Hamownia drogowa i przyspieszenie: gaz w oknie i próg pełnego gazu w skali 0–100 % (z kalibracji przepustnicy), nie surowej. W CSV zostaje surowy odczyt.
 - Live, tryb szybki: do wyboru każda wartość, którą podaje ECU (ELM: 13 PID-ów, KKL: wszystkie adresy Hondy). Czytane i zapisywane są tylko wybrane 1–3, jedna po drugiej, bez przerw.
 - Odczyt referencyjny MAP przy zgaszonym silniku (ciśnienie atmosferyczne sesji): na starcie Trasy i w Testy → „Kalibracja: MAP + przepustnica”. Służy do strat pompowania (wydech = odniesienie + 3,7 kPa) i gęstości powietrza w hamowni. Analiza logu bierze odniesienie z odczytów MAP przy zgaszonym silniku w tym logu, a bez nich – z Ustawień.
 - Ustawienia: ms, baud, port, masa i wtryskiwacze jako liczby całkowite. Baud i opony wybiera się z listy standardowych wartości.
@@ -97,7 +109,7 @@ Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. T
 - Rozpoznanie ECU: bajty 78–7C = 00 96 07 04 04 opisane jako P2E-A010 (wg HondaDiagnosticSuite, niepotwierdzone). Rozstrzyga naklejka 37820-….
 
 ## Przepustnica i LTFT (od 5.7)
-- W CSV przepustnica jest zawsze w skali PID 0111 (u tego auta ok. 11–93 %), także z protokołu Hondy.
+- W CSV przepustnica jest zawsze w skali PID 0111 (u tego auta ok. 11–92 %), także z protokołu Hondy.
 - Do analiz i wykresów program przelicza ją na 0–100 % z kalibracji (Ustawienia → Przepustnica). Kalibracja: Testy → „Kalibracja przepustnicy” albo start Trasy, zawsze przy zgaszonym silniku.
 - Przy wykresie przepustnicy jest informacja, gdy zakres w logu nie pasuje do kalibracji.
 - „Pole otwarcia” = 1 − cos(kąta) okrągłej tarczy, obrót 90° przyjęty (hipoteza). To geometria, nie przepływ.
