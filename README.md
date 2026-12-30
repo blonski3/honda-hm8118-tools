@@ -1,0 +1,42 @@
+# honda-hm8118-tools
+
+Dwie niezależne aplikacje na Windows 11 (Python 3.12, Tkinter).
+
+| Katalog | Co to jest | Najnowsza wersja w repo | Następna |
+|---|---|---|---|
+| [`honda_tester/`](honda_tester/) | Diagnostyka Hondy Civic EJ6 1996 (D16Y7) przez ELM327 lub kabel KKL: Live, trasa, logi, testy | **5.13** | 5.14 |
+| [`hm8118_app/`](hm8118_app/) | Pomiar kondensatorów mostkiem LCR HM8118: C / ESR, partie, wykresy, raport HTML | **0.10** | 0.12 |
+| [`docs/`](docs/) | Dokumenty z planem prac dla obu aplikacji | | |
+
+## Uruchomienie na Windows 11
+
+1. Zainstaluj Python 3.12 z python.org.
+2. Pobierz repo: **Code → Download ZIP** i rozpakuj.
+3. Honda: uruchom `honda_tester\start.bat`.
+4. HM8118: uruchom `hm8118_app\run_app.bat` (za pierwszym razem sam utworzy `.venv`).
+
+Biblioteki doinstalują się same. Obie aplikacje mają tryb symulatora, więc działają bez sprzętu.
+
+## Kolejność wersji: honda_tester
+
+| Wersja | Stan |
+|---|---|
+| 5.12 | Starsza. Do niej odnosi się dokument o Civicu |
+| **5.13** | **Najnowsza, kod w repo.** To 5.12 z wersją w nazwie pliku CSV i bez komunikatu o Moście Wi-Fi |
+| 5.14 | Plan: P1–P3 (dane i komunikaty, grupy i priorytety, Live) |
+| 5.15 | Plan: P4–P6 (moc i moment, Ustawienia, symulator) |
+| później | P7: nowe funkcje, po wyborze użytkownika |
+
+Uwaga: [dokument o Civicu](docs/Weryfikacja_statusu_Civic_EJ6.md) nazywa pierwszy etap „5.13”. Ten numer jest już zajęty, więc etapy z dokumentu są przesunięte o jeden: 5.13 → 5.14, 5.14 → 5.15.
+
+## Kolejność wersji: hm8118_app
+
+| Wersja | Stan |
+|---|---|
+| **0.10** | **Najnowszy pełny kod, w repo** |
+| 0.11 | Istniała tylko jako skrypt `patch_hm8118_v0_11b.py`, którego tu nie ma. Opis: sekcja 5 [handoffu](docs/HM8118_handoff_v0.12_instrukcje.md) |
+| 0.12 | Plan: zadania A–F z sekcji 8 handoffu |
+
+## Zmiany względem oryginalnych plików
+
+Autor, identyfikator użytkownika Windows, adres MAC adaptera i prywatny link zastąpiono neutralnymi wartościami. Poza polem autora kod jest taki sam jak w paczkach 5.13 i v0.10.
