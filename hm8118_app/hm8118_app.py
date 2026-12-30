@@ -13,10 +13,11 @@ except ImportError:
     raise
 
 import hm8118_core as core
+import fonts
 from hm8118_core import fmt_si, fmt_uF, fmt_freq, fmt_ohm
 import hm8118_analysis as ana
 import reform_dp832 as reform
-from hm8118_theme import (C, FONT_B, FONT_MID, FONT_TBL, FONT_TBL_B, MONO, UI, UI_BIG, apply_theme, dark_title,
+from hm8118_theme import (C, FONT_B, FONT_MID, FONT_TBL, FONT_TBL_B, MONO, apply_theme, dark_title,
                           enable_dpi, px)
 from hm8118_ui import BIN_COLORS, UiExt
 
@@ -43,7 +44,7 @@ class App(UiExt, tk.Tk):
         enable_dpi()
         super().__init__()
         self.cfg = core.load_config()
-        apply_theme(self, self.cfg.get("theme", "dark"), self.cfg.get("ui_zoom", 1.0))
+        apply_theme(self, self.cfg.get("theme", "dark"), self.cfg.get("ui_zoom", 1.0), self.cfg.get("ui_font", ""))
         self.title(f"HM8118 LCR — capacitor tester   v{core.APP_VERSION}   ·   {core.APP_AUTHOR}")
         try:  # at 125 % and more the design size can be larger than the screen
             sw, sh = int(self.winfo_screenwidth()), int(self.winfo_screenheight()) - px(70)
@@ -187,7 +188,7 @@ class App(UiExt, tk.Tk):
     def _build(self):
         top = ttk.Frame(self, padding=(px(14), px(8), px(10), px(4)))
         top.pack(side="top", fill="x")
-        self.conn_dot = tk.Label(top, text="●", font=(UI, 12), bg=C["bg"], fg=C["reject"])
+        self.conn_dot = tk.Label(top, text="●", font=fonts.f(12), bg=C["bg"], fg=C["reject"])
         self.conn_dot.pack(side="left")
         self.conn_lbl = ttk.Label(top, text="Disconnected", font=FONT_B)
         self.conn_lbl.pack(side="left", padx=(px(6), px(20)))
@@ -503,7 +504,7 @@ class App(UiExt, tk.Tk):
         # ---- right side: readout
         right = ttk.Frame(t); right.pack(side="left", fill="both", expand=True, pady=(px(8), 0))
         self.lbl_rstate = ttk.Label(right, text="Press Measure (F5) or start Continuous",
-                                    font=(UI_BIG, 14, "bold"), foreground=C["dim"])
+                                    font=fonts.f(14, "bold"), foreground=C["dim"])
         self.lbl_rstate.pack(anchor="w", pady=(0, 8))
         tiles = ttk.Frame(right); tiles.pack(fill="x")
         self.tiles = {}

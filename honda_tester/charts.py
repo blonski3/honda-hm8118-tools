@@ -11,6 +11,8 @@ Zasady ukladu: jedna os Y na wykres, legenda w osobnej linii nad danymi, bliskie
 Bieg = szacunek z km/h na 1000 rpm (brak PID biegu w ECU). Wymaga matplotlib + numpy (start.bat instaluje).
 """
 import functools, os, threading
+from rounding import round_bars
+import fonts
 import cs_csv as CS
 import power_calc as P
 
@@ -43,7 +45,7 @@ def _plt():
     plt.style.use("dark_background")
     plt.rcParams.update({"axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.8, "axes.axisbelow": True,
                          "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": "#555555",
-                         "figure.facecolor": SURF, "axes.facecolor": SURF, "font.size": 10, "text.color": INK,
+                         "figure.facecolor": SURF, "axes.facecolor": SURF, "font.size": 10, "font.family": fonts.mpl(), "text.color": INK,
                          "axes.labelcolor": INK2, "xtick.color": INK2, "ytick.color": INK2,
                          "axes.titlesize": 11, "axes.titleweight": "bold", "legend.labelcolor": INK})
     return plt
@@ -328,7 +330,7 @@ def fig_styl(log, path, title):
         t, g, *_ = ge
         dt = np.diff(t, append=t[-1]); dt = np.where(dt > 5, 0, dt)
         mins = [dt[g == k].sum() / 60 for k in range(1, 6)]
-        for b_, mn in zip(a.bar(range(1, 6), mins, color=GEAR_COL, width=0.7), mins):
+        for b_, mn in zip(round_bars(a.bar(range(1, 6), mins, color=GEAR_COL, width=0.7)), mins):
             a.annotate(f"{mn:.1f}", (b_.get_x() + b_.get_width() / 2, mn), xytext=(0, 3), textcoords="offset points",
                        ha="center", fontsize=9)
         a.set_ylim(0, max(mins + [1]) * 1.12)
@@ -435,7 +437,7 @@ def fig_moc(log, path, title):
         if km > 0.5:
             labs.append(f"{nm_} km/h\n{km:.0f} km"); vals.append(fuel / km * 100)
     idle = (np.nan_to_num(s) < 3); fl_idle = (lph[idle] * dt[idle] / 3600).sum()
-    for b_, v_ in zip(a.bar(labs, vals, color=S1, width=0.6), vals):
+    for b_, v_ in zip(round_bars(a.bar(labs, vals, color=S1, width=0.6)), vals):
         a.annotate(f"{v_:.1f}", (b_.get_x() + b_.get_width() / 2, v_), xytext=(0, 3), textcoords="offset points", ha="center", fontsize=10)
     a.set_ylim(0, max(vals + [8]) * 1.15); a.set_ylabel("L/100 km"); a.set_title(f"Spalanie wg prędkości (postój: {fl_idle:.2f} L)", loc="left")
     a = ax[2, 1]; a.set_xlim(0, tm)

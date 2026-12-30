@@ -1,4 +1,4 @@
-HM8118 capacitor tester  v0.13
+HM8118 capacitor tester  v0.14
 Author: project author
 =============================
 First start (creates .venv and installs the packages from requirements.txt):
@@ -13,6 +13,8 @@ Files
   hm8118_app.py        GUI (dark): C / ESR meter (default), Capacitor batch, Sweeps
   hm8118_ui.py         GUI part 2: Setup sections, batch tools, export, ESR reference, reforming window
   hm8118_theme.py      colours, fonts, rounded cards, display scaling, dark title bar
+  rounding.py          rounded corners (looks only)
+  fonts.py             font chooser
   hm8118_analysis.py   statistics, histogram, bins, batch comparison, Rs-C-ESL fit, CSV / XLSX export
   reform_dp832.py      capacitor reforming with a Rigol DP832A + simulator
   hm8118_core.py       instrument I/O, simulator, evaluation, plots, HTML report
@@ -41,6 +43,10 @@ Unverified on hardware (tested only with the simulators)
   - Windows 11: the windows were built and operated with the real Tk on Linux, not on Windows. Sound not tested.
   - Leakage guide value 0.01 x C x V uA and the reforming profile are practical values, not from a verified standard.
   - n of the ESR reference points "earlier sessions" and "Batch 7" is assumed.
+
+Changes in v0.14
+  Slightly rounded corners everywhere (buttons, fields, tabs, cards, tables, charts, bars). Looks only.
+  Setup -> Appearance: choose any installed font (preview, back to default). Applies to the plots too.
 
 Changes in v0.13
   - New look for Windows 11 (sv-ttk theme): rounded cards, Segoe UI Variable, one accent colour, dark title bar, plots in

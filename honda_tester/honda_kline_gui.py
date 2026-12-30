@@ -21,7 +21,7 @@ import bt_scan as B
 BASE = os.path.dirname(os.path.abspath(__file__))
 CFG_PATH = os.path.join(BASE, "kkl_gui_config.json")
 LOG_DIR = os.path.join(BASE, "logs")
-APP_VER = "5.15"
+APP_VER = "5.16"
 CS.APP_TAG = APP_VER            # 5.13: nazwy CSV z wersja, np. "2026-12-30 07-15-00 v5.15.csv"
 
 _AF = "AFBFB3B2C1DBB3"          # dane ramki wejscia w tryb Hondy (naglowek 68 6A F5, sume dokleja ELM)
@@ -60,7 +60,7 @@ REMOVED_PRESETS = (
     "[ELM] Timing jak Car Scanner (ATST16)", "[ELM] Honda v4: ramka AF jako pierwsza (v4.6)",
     "[ELM] Honda v5: ATSTFF + ATBD (jak terminal Car Scannera, v4.8)", "[KKL] Honda: wejscie + odczyt 00..2F (v4.6)",
     "[ELM] Twoje stare testy - poprawione (ISO + mode 21)", "[ELM] Mode 21 z naglowkiem 6C10F1 (v4.5)")
-DEFAULT_CFG = {"kind": "KKL", "port": "", "mac": "", "sim": False, "p4_ms": 2, "gap_ms": 60, "init_method": "break",
+DEFAULT_CFG = {"ui_font": "", "kind": "KKL", "port": "", "mac": "", "sim": False, "p4_ms": 2, "gap_ms": 60, "init_method": "break",
                "b1s2": False, "fast": "0C,0B,0D,11,06", "slow": "07,05,0F,0E", "slow_every": 1, "cfg_ver": 60, "csv": True,
                "preset_delay_ms": 200, "elm_baud": 38400, "elm_proto": "3", "elm_rc": True,
                "elm_extra": "ATAT0;ATST16", "honda_baud": 10400, "honda_cmd": "20", "honda_len": "10",
@@ -147,6 +147,7 @@ TASK_STEP = {"Honda przez ELM": "helm", "analiza wejścia Hondy": "hentry", "ben
              "wejście w tryb Hondy": "hprobe", "warianty ramki AF": "haf"}
 
 # palette (wspolna z ui_theme.py)
+import fonts
 import ui_theme
 from ui_theme import BG, PANEL, CARD, FG, MUTED, ACC, ACC2, ON_ACC
 GREEN, YELLOW, RED = "#6ccb5f", "#fcb827", "#ff8a80"
@@ -156,7 +157,7 @@ BAND_PS, BAND_NM, OK_BG, BAD_BG = "#4a3325", "#263c52", "#1f6f3a", "#a32a25"    
 SER = ("#338ced", "#e76624", "#00a888", "#d28e05")       # kolory serii (te same co w charts.py)
 B_OK, B_WARN, B_BAD, B_COLD = "#16281d", "#322a12", "#321a1a", "#15233a"
 TAB_LOGS, TAB_SENS = "Logi", "Czujniki"
-MONO = ("Consolas", 10); UI = ("Segoe UI", 10)
+MONO = ("Consolas", 10); UI = fonts.f(10)
 UNITS = {"RPM": "rpm", "MAP": "kPa", "VAC": "kPa", "ECT": "°C", "IAT": "°C", "STFT": "%", "LTFT": "%", "TFT": "%",
          "IDC": "%", "TPS": "%", "Load": "%", "Timing": "°", "Speed": "km/h", "Wtrysk": "ms", "Zaplon": "°",
          "IACV": "%", "O2": "V", "Bateria": "V", "Baro": "kPa", "Moc": "KM szac.", "L/h": "szac.", "Moment": "Nm szac.",
@@ -340,7 +341,8 @@ class App:
     # ================================================================ style
     def _style(self):
         r = self.root; r.title(f"Honda D16Y7 K-line / ELM tester {APP_VER}"); r.configure(bg=BG)
-        ui_theme.apply(r, UI, ("Segoe UI Semibold", 10))
+        fonts.init(r, self.cfg.get("ui_font", ""))
+        ui_theme.apply(r, UI, fonts.f(10, "semi"))
         sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
         r.geometry(f"{min(ui_theme.px(1180), sw)}x{min(ui_theme.px(800), sh - ui_theme.px(60))}")
         r.minsize(min(ui_theme.px(900), sw), min(ui_theme.px(600), sh - ui_theme.px(60)))
@@ -363,7 +365,7 @@ class App:
         else:                                          # bez auto-przewijania, strzalka do nowych wierszy
             t.new_lines = 0
             t.jump_btn = tk.Button(fr, text="↓", bg=ACC, fg=ON_ACC, activebackground=ACC2, activeforeground=ON_ACC,
-                                   relief="flat", bd=0, padx=12, pady=3, font=("Segoe UI Semibold", 10), cursor="hand2",
+                                   relief="flat", bd=0, padx=12, pady=3, font=fonts.f(10, "semi"), cursor="hand2",
                                    command=lambda: self._jump_end(t))
             def on_scroll(first, last, t=t):
                 sb.set(first, last)
@@ -414,7 +416,7 @@ class App:
     def _build(self):
         hdr = ttk.Frame(self.root, style="Panel.TFrame", padding=(12, 8)); hdr.pack(fill="x")
         ttk.Label(hdr, text="Honda D16Y7 · tester K-line / ELM327", style="Title.TLabel").pack(side="left")
-        self.pill = tk.Label(hdr, text="  ROZŁĄCZONY  ", bg=ui_theme.CARD, fg=FG, font=("Segoe UI Semibold", 9))
+        self.pill = tk.Label(hdr, text="  ROZŁĄCZONY  ", bg=ui_theme.CARD, fg=FG, font=fonts.f(9, "semi"))
         self.pill.pack(side="right")
 
         bar = ttk.Frame(self.root, style="Panel.TFrame", padding=(12, 4, 12, 10)); bar.pack(fill="x")
@@ -602,7 +604,7 @@ class App:
     def _build_tests(self):
         f = self.tabs["Testy"]; self.step_lbl = {}; self.adv_btns = {"ELM": [], "KKL": []}
         top = ttk.Frame(f); top.pack(fill="x")
-        self.tests_hdr = ttk.Label(top, text="", font=("Segoe UI Semibold", 11)); self.tests_hdr._wrap = True
+        self.tests_hdr = ttk.Label(top, text="", font=fonts.f(11, "semi")); self.tests_hdr._wrap = True
         self.tests_hdr.pack(anchor="w")
         def line(label, items, pady=(0, 4)):
             r = ttk.Frame(top); r.pack(fill="x", pady=pady)
@@ -638,7 +640,7 @@ class App:
         lf.pack(fill="x", pady=(2, 6))
         nrow = (len(self.TEST_STEPS) + 1) // 2
         for i, (key, *_) in enumerate(self.TEST_STEPS):
-            lb = tk.Label(lf, text="", bg=BG, fg=FG, font=("Segoe UI", 9), anchor="w", justify="left"); lb._nowrap = True
+            lb = tk.Label(lf, text="", bg=BG, fg=FG, font=fonts.f(9), anchor="w", justify="left"); lb._nowrap = True
             lb.grid(row=i % nrow, column=i // nrow, sticky="w", padx=(0, 16), pady=0)
             self.step_lbl[key] = lb
         self.step_state = {}
@@ -854,7 +856,7 @@ class App:
         self.b1s2_var = tk.BooleanVar(value=bool(self.cfg.get("b1s2", False)))
         ttk.Checkbutton(self.pids_fr, text="sonda B1S2", variable=self.b1s2_var, command=self._b1s2_changed).pack(side="left")
         self.live_prof_lbl = ttk.Label(f, text="", style="Muted.TLabel"); self.live_prof_lbl._wrap = True; self.live_prof_lbl.pack(anchor="w", pady=(4, 0))
-        self.alarm_lbl = tk.Label(f, text="", bg=BG, fg="#ffffff", font=("Segoe UI Semibold", 12), anchor="w", padx=8); self.alarm_lbl.pack(fill="x")
+        self.alarm_lbl = tk.Label(f, text="", bg=BG, fg="#ffffff", font=fonts.f(12, "semi"), anchor="w", padx=8); self.alarm_lbl.pack(fill="x")
         self.tiles_fr = ttk.Frame(f); self.tiles_fr.pack(fill="x", pady=(8, 4))
         self.stats_lbl = ttk.Label(f, text="Kliknij kafelek, żeby dodać go do wykresu albo usunąć. Moc, moment i spalanie: szacunek z MAP (wzory w Ustawieniach).",
                                    style="Muted.TLabel"); self.stats_lbl._wrap = True; self.stats_lbl.pack(anchor="w")
@@ -1007,7 +1009,7 @@ class App:
         p = T.all_profiles(self.cfg).get(self.cfg.get("live_profile")) or T.PROFILES["Jazda"]; txt = self._cs_text(p)
         win = tk.Toplevel(self.root); win.title("Ustaw to w Car Scannerze"); win.configure(bg=BG); win.transient(self.root)
         fr = ttk.Frame(win, padding=14); fr.pack(fill="both", expand=True)
-        ttk.Label(fr, text=f"Profil: {self.cfg.get('live_profile')}", font=("Segoe UI Semibold", 11)).pack(anchor="w")
+        ttk.Label(fr, text=f"Profil: {self.cfg.get('live_profile')}", font=fonts.f(11, "semi")).pack(anchor="w")
         ttk.Label(fr, text=txt, wraplength=ui_theme.px(560), justify="left").pack(anchor="w", pady=8)
         b = ttk.Frame(fr); b.pack(fill="x")
         ttk.Button(b, text="Zamknij", command=win.destroy).pack(side="right")
@@ -1167,6 +1169,7 @@ class App:
             ("al_volt", "Napięcie przy pracy poniżej [V]", "Normalnie 13,5–14,3 V. POMIAR.", None),
             ("al_tft", "Korekta paliwa (TFT) poza ± [%]", "Normalnie +6…+10 %. POMIAR.", None),
             ("al_sound", "Dźwięk alarmu", "Sygnał Windows przy każdym nowym alarmie.", "check"))),
+        ("Wygląd", "Czcionka w programie i na wykresach. Działa od razu.", ()),
         ("Baza auta", "Ustalenia z testów. „Wszystkie testy” pomija to, co już jest w bazie.", ()),
         ("Zaawansowane", "Protokół Hondy i symulator.", (
             ("honda_pause_ms", "Honda: przerwa między blokami [ms]", "20 ms działa bez błędów. POMIAR 27.12.", None),
@@ -1194,18 +1197,27 @@ class App:
         for name, intro, rows in self.SETTINGS:
             page = ttk.Frame(tab); self.set_pages[name] = page
             head = ttk.Frame(page); head.pack(fill="x", pady=(0, 8))
-            ttk.Label(head, text=name, font=("Segoe UI Semibold", 16)).pack(anchor="w")
+            ttk.Label(head, text=name, font=fonts.f(16, "semi")).pack(anchor="w")
             lb = ttk.Label(head, text=intro, style="Muted.TLabel"); lb._wrap = True; lb.pack(anchor="w")
             if name == "Baza auta":
                 self._build_db(page); continue
             box = ttk.Frame(page); box.pack(fill="both", expand=True); f = self._scroll_frame(box)
             for row in rows:
                 self._set_row(f, *row)
+            if name == "Wygląd":
+                fonts.picker(f, self.cfg.get("ui_font", ""), self._set_font, {
+                    "default": "Domyślna (Segoe UI)", "save": "Użyj tej czcionki", "reset": "Przywróć domyślną",
+                    "note": "Ta czcionka ma cyfry różnej szerokości, więc duże odczyty zostają w domyślnej."},
+                    "Muted.TLabel", ui_theme.px(560)).pack(anchor="w", padx=4)
             if name == "Trasa i Live":
                 r = ttk.Frame(f); r.pack(anchor="w", pady=8)
                 ttk.Button(r, text="Ustawienia Dojazdu…", command=self.commute_settings).pack(side="left")
                 ttk.Button(r, text="Edytuj profile odczytu…", command=self.profile_edit).pack(side="left", padx=8)
         self._set_show()
+
+    def _set_font(self, family):
+        self.cfg["ui_font"] = family; self.save_cfg()
+        self._draw_chart()
 
     def _set_row(self, parent, key, name, hint, kind):
         """Jedno pole: nazwa i opis po lewej, wartosc po prawej."""
@@ -1995,9 +2007,9 @@ class App:
         w = tk.Toplevel(self.root); self.perf_win = w; w.configure(bg=BG); w.geometry(f"{ui_theme.px(1040)}x{ui_theme.px(740)}"); w.minsize(ui_theme.px(760), ui_theme.px(560)); ui_theme.dark_title(w)
         w.title(self.PERF_NAME[mode]); self.perf_live = live
         top = ttk.Frame(w, padding=10); top.pack(fill="x")
-        self.perf_state = tk.Label(top, text="", bg=NEUTRAL, fg=FG, font=("Segoe UI Semibold", 20), padx=14, pady=6); self.perf_state._nowrap = True
+        self.perf_state = tk.Label(top, text="", bg=NEUTRAL, fg=FG, font=fonts.f(20, "semi"), padx=14, pady=6); self.perf_state._nowrap = True
         self.perf_state.pack(side="left")
-        self.perf_vals = tk.Label(top, text="", bg=BG, fg=FG, font=("Segoe UI Semibold", 20)); self.perf_vals._nowrap = True; self.perf_vals.pack(side="left", padx=20)
+        self.perf_vals = tk.Label(top, text="", bg=BG, fg=FG, font=fonts.f(20, "semi")); self.perf_vals._nowrap = True; self.perf_vals.pack(side="left", padx=20)
         if live:
             self.perf_btn = ttk.Button(top, text="■ Zakończ i zapisz", style="Accent.TButton", command=self.stop); self.perf_btn.pack(side="right")
         info = (E.PERF_INFO[mode] + " Płaska, pusta droga, zgodnie z limitem; program obsługuje pasażer.") if live else title
@@ -2062,13 +2074,13 @@ class App:
         X = lambda x: pl + (x - x0) / (x1 - x0) * (W - pl - pr); Y = lambda y: H - pb - y / y1 * (H - pt - pb)
         t = (int(x0 // xs) + (1 if x0 % xs else 0)) * xs
         while t <= x1:
-            c.create_line(X(t), pt, X(t), H - pb, fill=GRIDC); c.create_text(X(t), H - pb + px(12), text=f"{t:g}", fill=MUTED, font=("Segoe UI", 9)); t += xs
+            c.create_line(X(t), pt, X(t), H - pb, fill=GRIDC); c.create_text(X(t), H - pb + px(12), text=f"{t:g}", fill=MUTED, font=fonts.f(9)); t += xs
         t = 0
         while t <= y1:
-            c.create_line(pl, Y(t), W - pr, Y(t), fill=GRIDC); c.create_text(pl - px(6), Y(t), text=f"{t:g}", anchor="e", fill=MUTED, font=("Segoe UI", 9)); t += ys
-        c.create_text(W - pr, H - px(10), text=xl, anchor="e", fill=MUTED, font=("Segoe UI", 9)); c.create_text(pl, pt - px(12), text=yl, anchor="w", fill=MUTED, font=("Segoe UI", 9))
+            c.create_line(pl, Y(t), W - pr, Y(t), fill=GRIDC); c.create_text(pl - px(6), Y(t), text=f"{t:g}", anchor="e", fill=MUTED, font=fonts.f(9)); t += ys
+        c.create_text(W - pr, H - px(10), text=xl, anchor="e", fill=MUTED, font=fonts.f(9)); c.create_text(pl, pt - px(12), text=yl, anchor="w", fill=MUTED, font=fonts.f(9))
         if not runs:
-            c.create_text(W / 2, H / 2, text="wykres pojawi się po pierwszym przejeździe" if st != "koniec" else "brak zaliczonego przejazdu", fill=MUTED, font=("Segoe UI", 12)); return
+            c.create_text(W / 2, H / 2, text="wykres pojawi się po pierwszym przejeździe" if st != "koniec" else "brak zaliczonego przejazdu", fill=MUTED, font=fonts.f(12)); return
         line = lambda pts, idx, col, **k: c.create_line(*[q for p in pts for q in (X(p[0]), Y(p[idx]))], fill=col, smooth=True, **k) if len(pts) >= 2 else None
         if mode == "dyno":
             for idx, bg in ((2, BAND_NM), (1, BAND_PS)):          # zakres niepewnosci
@@ -2088,12 +2100,12 @@ class App:
             head = f"{res['ps']:.0f} ± {res['ps_pm']:.0f} KM @ {res['ps_rpm']:.0f}     {res['nm']:.0f} ± {res['nm_pm']:.0f} Nm @ {res['nm_rpm']:.0f}     ocena {res['grade']}"
             sub = (f"średnia z par: {res['n_pairs']}" if res["pair"] else "jeden przejazd") + f" · {res['gear']}. bieg · przejazdy: {len(runs)} · {res['n']} próbek" \
                 + (f" · przerywana: {self.perf_cmp.get()} – {cmp_['ps']:.0f} KM, {cmp_['nm']:.0f} Nm" if cmp_ else "")
-            c.create_rectangle(W - px(250), px(12), W - px(236), px(20), fill=SER[1], outline=""); c.create_text(W - px(230), px(16), text="moc KM", anchor="w", fill=FG, font=("Segoe UI", 9))
-            c.create_rectangle(W - px(160), px(12), W - px(146), px(20), fill=SER[0], outline=""); c.create_text(W - px(140), px(16), text="moment Nm", anchor="w", fill=FG, font=("Segoe UI", 9))
+            c.create_rectangle(W - px(250), px(12), W - px(236), px(20), fill=SER[1], outline=""); c.create_text(W - px(230), px(16), text="moc KM", anchor="w", fill=FG, font=fonts.f(9))
+            c.create_rectangle(W - px(160), px(12), W - px(146), px(20), fill=SER[0], outline=""); c.create_text(W - px(140), px(16), text="moment Nm", anchor="w", fill=FG, font=fonts.f(9))
         elif mode == "coast":
             for i, r in enumerate(runs):
                 z = r["spd"][0][0]; c.create_line(*[q for tt, v in self._steps(r["spd"]) for q in (X(tt - z), Y(v))], fill=SER[i % len(SER)], width=2)
-                c.create_rectangle(W - px(150) * (i + 1), px(12), W - px(150) * (i + 1) + px(14), px(20), fill=SER[i % len(SER)], outline=""); c.create_text(W - px(150) * (i + 1) + px(20), px(16), text=f"wybieg {r['nr']} ({'tam' if r['dir'] > 0 else 'powrót'})", anchor="w", fill=FG, font=("Segoe UI", 9))
+                c.create_rectangle(W - px(150) * (i + 1), px(12), W - px(150) * (i + 1) + px(14), px(20), fill=SER[i % len(SER)], outline=""); c.create_text(W - px(150) * (i + 1) + px(20), px(16), text=f"wybieg {r['nr']} ({'tam' if r['dir'] > 0 else 'powrót'})", anchor="w", fill=FG, font=fonts.f(9))
             head = f"wybiegi: {len(runs)}"; sub = "prędkość na luzie, od 90 do 50 km/h"
         else:
             for i, r in enumerate(runs):
@@ -2104,8 +2116,8 @@ class App:
             sub = f"przejazd {r.get('nr', len(runs))}" + "".join(f" · {g:.0f} m: {z[0]:.1f} s, {z[1]:.0f} km/h" for g, z in q.get("dist", {}).items())
         if mode == "dyno":
             for rx, py, lab in ((P.RATED_RPM, P.RATED_PS, f"katalog {P.RATED_PS:.0f} KM"), (P.RATED_NM_RPM, P.RATED_NM, f"katalog {P.RATED_NM:.0f} Nm")):
-                c.create_text(X(rx), Y(py), text="★", fill=MUTED, font=("Segoe UI", 12)); c.create_text(X(rx) + 9, Y(py) - 9, text=lab, fill=MUTED, font=("Segoe UI", 8), anchor="w" if X(rx) < W - px(130) else "e")
-        c.create_text(pl, px(16), text=head, anchor="w", fill=FG, font=("Segoe UI Semibold", 15)); c.create_text(pl, px(38), text=sub, anchor="w", fill=MUTED, font=("Segoe UI", 9))
+                c.create_text(X(rx), Y(py), text="★", fill=MUTED, font=fonts.f(12)); c.create_text(X(rx) + 9, Y(py) - 9, text=lab, fill=MUTED, font=fonts.f(8), anchor="w" if X(rx) < W - px(130) else "e")
+        c.create_text(pl, px(16), text=head, anchor="w", fill=FG, font=fonts.f(15, "semi")); c.create_text(pl, px(38), text=sub, anchor="w", fill=MUTED, font=fonts.f(9))
 
     # ================================================================ most Wi-Fi: Car Scanner na telefonie z danymi Hondy
     def t_bridge(self):
@@ -2515,7 +2527,7 @@ class App:
             self.sens_tree.heading(c, text=t); self.sens_tree.column(c, width=wd, stretch=(c in ("#0", "formula")))
         sb = ttk.Scrollbar(mid, orient="vertical", command=self.sens_tree.yview); self.sens_tree.configure(yscrollcommand=sb.set)
         self.sens_tree.pack(side="left", fill="both", expand=True); sb.pack(side="left", fill="y")
-        self.sens_tree.tag_configure("grp", background=PANEL, foreground=ACC, font=("Segoe UI Semibold", 9))
+        self.sens_tree.tag_configure("grp", background=PANEL, foreground=ACC, font=fonts.f(9, "semi"))
         self.sens_tree.tag_configure("calc", foreground=GREEN); self.sens_tree.tag_configure("std", foreground=MUTED); self.sens_tree.tag_configure("odd", background=ui_theme.ZEBRA)
         self.sens_tree.bind("<<TreeviewSelect>>", lambda e: self._sens_load()); self.sens_tree.bind("<Double-1>", lambda e: self.t_sens_read(False))
         lf = ttk.LabelFrame(f, text="Czujnik własny – pola jak w Car Scannerze; Header pusty = 686AF1, dodatkowo bit(A,3)", padding=8); lf.pack(fill="x", pady=(6, 4))
@@ -2650,9 +2662,9 @@ class App:
             self.tiles_fr.grid_columnconfigure(i % ncol, weight=1, uniform="live")
             stripe = tk.Frame(card, bg=ACC, width=4); stripe.pack(side="left", fill="y")
             inner = tk.Frame(card, bg=CARD, padx=8, pady=4); inner.pack(side="left", fill="both", expand=True)
-            a = tk.Label(inner, text=f"{n}  {UNITS.get(n.split('_')[0], '')}", bg=CARD, fg=MUTED, font=("Segoe UI", 10 if big else 9)); a._nowrap = True; a.pack(anchor="w")
-            val = tk.Label(inner, text="--", bg=CARD, fg=FG, font=("Segoe UI Semibold", 40 if big else 19)); val.pack(anchor="w")
-            mm = tk.Label(inner, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8)); mm.pack(anchor="w")
+            a = tk.Label(inner, text=f"{n}  {UNITS.get(n.split('_')[0], '')}", bg=CARD, fg=MUTED, font=fonts.f(10 if big else 9)); a._nowrap = True; a.pack(anchor="w")
+            val = tk.Label(inner, text="--", bg=CARD, fg=FG, font=fonts.f(40 if big else 19, "semi", num=True)); val.pack(anchor="w")
+            mm = tk.Label(inner, text="", bg=CARD, fg=MUTED, font=fonts.f(8)); mm.pack(anchor="w")
             for w in (card, stripe, inner, a, val, mm):
                 w.bind("<Button-1>", lambda e, n=n: self._tile_click(n))
             self.tiles[n] = (stripe, val, mm)
@@ -3160,7 +3172,7 @@ class App:
         ttk.Button(row2, text="Historia dojazdów", command=self.hist_show).pack(side="right", padx=4)
         self.trip_prof_lbl = ttk.Label(f, text="", style="Muted.TLabel"); self.trip_prof_lbl._wrap = True; self.trip_prof_lbl.pack(anchor="w", pady=(4, 0))
         self._profiles_refresh()
-        self.trip_banner = tk.Label(f, text="  GOTOWY", bg=ui_theme.CARD, fg=FG, font=("Segoe UI Semibold", 17), anchor="w", padx=10, pady=6)
+        self.trip_banner = tk.Label(f, text="  GOTOWY", bg=ui_theme.CARD, fg=FG, font=fonts.f(17, "semi"), anchor="w", padx=10, pady=6)
         self.trip_banner.pack(fill="x", pady=(8, 4)); self.trip_tiles = {}
         def tiles(items, size, pady):
             tf = ttk.Frame(f); tf.pack(fill="x", pady=2)
@@ -3169,8 +3181,8 @@ class App:
                 tf.grid_columnconfigure(i, weight=1, uniform="trip")
                 stripe = tk.Frame(card, bg=ACC if size > 20 else ui_theme.CARD, width=4); stripe.pack(side="left", fill="y")
                 inner = tk.Frame(card, bg=CARD, padx=8, pady=pady); inner.pack(side="left", fill="both", expand=True)
-                h = tk.Label(inner, text=f"{n}  {u}", bg=CARD, fg=MUTED, font=("Segoe UI", 9)); h._nowrap = True; h.pack(anchor="w")
-                val = tk.Label(inner, text="--", bg=CARD, fg=FG, font=("Segoe UI Semibold", size), justify="left"); val._nowrap = True; val.pack(anchor="w")
+                h = tk.Label(inner, text=f"{n}  {u}", bg=CARD, fg=MUTED, font=fonts.f(9)); h._nowrap = True; h.pack(anchor="w")
+                val = tk.Label(inner, text="--", bg=CARD, fg=FG, font=fonts.f(size, "semi", num=True), justify="left"); val._nowrap = True; val.pack(anchor="w")
                 self.trip_tiles[n] = (stripe, val, size)
         tiles(self.TRIP_MAIN, 30, 6); tiles(self.TRIP_TILES, 13, 4)
         bar = ttk.Frame(f); bar.pack(fill="x", pady=(6, 2)); self.trip_det = tk.BooleanVar(value=False)
@@ -3520,7 +3532,7 @@ class App:
                 if col != ACC:
                     stripe.configure(bg=col)
             else:
-                x = x if x is not None else "--"; lab.configure(text=x, font=("Segoe UI Semibold", size if len(str(x)) <= 7 else (10 if size < 20 else 22)))
+                x = x if x is not None else "--"; lab.configure(text=x, font=fonts.f(size if len(str(x)) <= 7 else (10 if size < 20 else 22), "semi", num=True))
                 if n in ("Faza", "Pętla"):
                     stripe.configure(bg=GREEN if (n == "Faza" and ph == 2) or (n == "Pętla" and s["loop"] == 2) else YELLOW)
         for i, (p, (nm, val, iv, act, cnt, off)) in enumerate(s["pids"].items()):
@@ -3552,7 +3564,7 @@ class App:
         sb = ttk.Scrollbar(left, orient="vertical", command=self.log_tree.yview); self.log_tree.configure(yscrollcommand=sb.set)
         self.log_tree.pack(side="left", fill="both", expand=True); sb.pack(side="left", fill="y")
         self.log_tree.bind("<<TreeviewSelect>>", lambda e: self.log_plot())
-        self.log_tree.tag_configure("grp", background=PANEL, foreground=ACC, font=("Segoe UI Semibold", 9))
+        self.log_tree.tag_configure("grp", background=PANEL, foreground=ACC, font=fonts.f(9, "semi"))
         self.log_tree.tag_configure("ecu", foreground=FG)
         self.log_tree.tag_configure("calc", foreground=GREEN)
         self.log_tree.tag_configure("odd", background=ui_theme.ZEBRA)
@@ -3745,14 +3757,14 @@ class App:
                 ya, yb = xy(ta, a1)[1], xy(ta, a2)[1]
                 c.create_rectangle(pl, yb, W - pr, ya, outline="", fill=col)
                 if ya - yb > 12:
-                    c.create_text(W - pr - 4, yb + 2, anchor="ne", font=("Segoe UI", 7), text=lab, fill=MUTED)
+                    c.create_text(W - pr - 4, yb + 2, anchor="ne", font=fonts.f(7), text=lab, fill=MUTED)
             # siatka i opisy osi Y
             ticks = [x for x in cat if lo <= x <= hi] if cat else self._nice_ticks(lo, hi, max(2, min(8, int(ph / 24))))
             for tv in ticks:
                 yy = xy(ta, tv)[1]
                 c.create_line(pl, yy, W - pr, yy, fill="#6e6e6e" if (not cat and abs(tv) < 1e-12 and lo < 0 < hi) else ui_theme.GRID,
                               dash=() if cat else (2, 4))
-                c.create_text(pl - 4, yy, anchor="e", fill=MUTED, font=("Segoe UI", 8),
+                c.create_text(pl - 4, yy, anchor="e", fill=MUTED, font=fonts.f(8),
                               text=cat[tv] if cat else f"{tv:.6g}")
             if cat or hold:                              # wartosci kodowe i LTFT - schodki
                 xys = []
@@ -3777,7 +3789,7 @@ class App:
                     _, _, msg = P.tps_check(d["v"])
                     head += "   · " + (msg or f"kalibracja {P.CFG['tps_min']:g}–{P.CFG['tps_max']:g} % (pełna skala: 'Throttle position 0-100')")
             c.create_rectangle(pl, y0 + 6, pl + 8, y0 + 14, fill=cols[k], outline="")
-            c.create_text(pl + 13, y0 + 10, anchor="w", fill=FG, font=("Segoe UI Semibold", 9), text=head)
+            c.create_text(pl + 13, y0 + 10, anchor="w", fill=FG, font=fonts.f(9, "semi"), text=head)
         mk = self.log.get(CS.MARKER)
         if mk:                                           # znaczniki: linie, bliskie maja jeden wspolny opis
             vis = [(t, v) for t, v in zip(mk["t"], mk["v"]) if ta <= t <= tb]; grp = []
@@ -3788,10 +3800,10 @@ class App:
                 else:
                     grp.append([x, x, v, v])
             for x0, x1, v0, v1 in grp:
-                c.create_text(min((x0 + x1) / 2, W - pr - 16), H - 1, anchor="s", fill=MARK, font=("Segoe UI", 8), text=f"M{v0:.0f}" + (f"–M{v1:.0f}" if v1 != v0 else ""))
-        c.create_text(pl, H - 2, anchor="sw", fill=MUTED, font=("Segoe UI", 8), text=f"{(ta - self.log_t0) / 60:.1f} min")
+                c.create_text(min((x0 + x1) / 2, W - pr - 16), H - 1, anchor="s", fill=MARK, font=fonts.f(8), text=f"M{v0:.0f}" + (f"–M{v1:.0f}" if v1 != v0 else ""))
+        c.create_text(pl, H - 2, anchor="sw", fill=MUTED, font=fonts.f(8), text=f"{(ta - self.log_t0) / 60:.1f} min")
         if not mk or not any(X(t) > W - pr - 60 for t in mk["t"] if ta <= t <= tb):
-            c.create_text(W - pr, H - 2, anchor="se", fill=MUTED, font=("Segoe UI", 8), text=f"{(tb - self.log_t0) / 60:.1f} min")
+            c.create_text(W - pr, H - 2, anchor="se", fill=MUTED, font=fonts.f(8), text=f"{(tb - self.log_t0) / 60:.1f} min")
 
     def _log_cursor(self, ev):
         g = getattr(self, "_log_geom", None)
@@ -3808,7 +3820,7 @@ class App:
             txt = "-" if v is None else (cat.get(int(round(v)), f"{v:.0f}") if cat else f"{v:.2f}")
             parts.append(f"{n.split(' - ')[0][:22]}: {txt}")
         x = ev.x + 8 if ev.x < W - 260 else ev.x - 8
-        c.create_text(x, 30, anchor="nw" if ev.x < W - 260 else "ne", fill=FG, font=("Segoe UI", 9), tags="cur",
+        c.create_text(x, 30, anchor="nw" if ev.x < W - 260 else "ne", fill=FG, font=fonts.f(9), tags="cur",
                       text=f"t = {t - self.log_t0:.1f} s\n" + "\n".join(parts))
 
     def _color(self, n, v):
@@ -3897,13 +3909,13 @@ class App:
             (x0, x1), (y0, y1) = (self._axis([p[i] for p in pts]) for i in (0, 1)); pt, pb = 26, 34
             XX = lambda v: pl + (v - x0) / (x1 - x0) * (W - pl - pr); YY = lambda v: H - pb - (v - y0) / (y1 - y0) * (H - pt - pb)
             for tv in self._nice_ticks(x0, x1, 8):
-                c.create_line(XX(tv), pt, XX(tv), H - pb, fill=ui_theme.GRID); c.create_text(XX(tv), H - pb + 10, text=f"{tv:g}", fill=MUTED, font=("Segoe UI", 8))
+                c.create_line(XX(tv), pt, XX(tv), H - pb, fill=ui_theme.GRID); c.create_text(XX(tv), H - pb + 10, text=f"{tv:g}", fill=MUTED, font=fonts.f(8))
             for tv in self._nice_ticks(y0, y1, 6):
-                c.create_line(pl, YY(tv), W - pr, YY(tv), fill=ui_theme.GRID); c.create_text(pl - 5, YY(tv), text=f"{tv:g}", anchor="e", fill=MUTED, font=("Segoe UI", 8))
+                c.create_line(pl, YY(tv), W - pr, YY(tv), fill=ui_theme.GRID); c.create_text(pl - 5, YY(tv), text=f"{tv:g}", anchor="e", fill=MUTED, font=fonts.f(8))
             for x, y in pts:
                 c.create_oval(XX(x) - 2, YY(y) - 2, XX(x) + 2, YY(y) + 2, fill=col, outline="")
             x, y = pts[-1]; c.create_oval(XX(x) - 6, YY(y) - 6, XX(x) + 6, YY(y) + 6, outline=FG, width=2)
-            c.create_text(pl, 12, anchor="w", text=f"{ky} {unit(ky)}", fill=FG, font=("Segoe UI Semibold", 9)); c.create_text(W - pr, H - 8, anchor="e", text=f"{kx} {unit(kx)}", fill=FG, font=("Segoe UI Semibold", 9))
+            c.create_text(pl, 12, anchor="w", text=f"{ky} {unit(ky)}", fill=FG, font=fonts.f(9, "semi")); c.create_text(W - pr, H - 8, anchor="e", text=f"{kx} {unit(kx)}", fill=FG, font=fonts.f(9, "semi"))
             return
         pb = 18; n = len(keys) if mode == "osobno" else 1; ph = (H - pb) / n
         for i, (k, col) in enumerate(keys):
@@ -3918,22 +3930,22 @@ class App:
                     if b > a:
                         c.create_rectangle(pl, Y(b), W - pr, Y(a), fill=bc, outline="")
                         if Y(a) - Y(b) > 12:
-                            c.create_text(W - pr - 4, Y(b) + 2, anchor="ne", text=lab, fill=MUTED, font=("Segoe UI", 7))
+                            c.create_text(W - pr - 4, Y(b) + 2, anchor="ne", text=lab, fill=MUTED, font=fonts.f(7))
                 for tv in self._nice_ticks(lo, hi, max(2, int((bot - top) / 28))):
-                    c.create_line(pl, Y(tv), W - pr, Y(tv), fill=ui_theme.GRID); c.create_text(pl - 5, Y(tv), text=f"{tv:g}", anchor="e", fill=MUTED, font=("Segoe UI", 8))
+                    c.create_line(pl, Y(tv), W - pr, Y(tv), fill=ui_theme.GRID); c.create_text(pl - 5, Y(tv), text=f"{tv:g}", anchor="e", fill=MUTED, font=fonts.f(8))
                 c.create_rectangle(pl, i * ph + 5, pl + 8, i * ph + 13, fill=col, outline="")
-                c.create_text(pl + 13, i * ph + 9, anchor="w", fill=FG, font=("Segoe UI Semibold", 9), text=f"{k}  {val(k, vs[-1])} {unit(k)}    min {val(k, min(vs))}   max {val(k, max(vs))}")
+                c.create_text(pl + 13, i * ph + 9, anchor="w", fill=FG, font=fonts.f(9, "semi"), text=f"{k}  {val(k, vs[-1])} {unit(k)}    min {val(k, min(vs))}   max {val(k, max(vs))}")
             else:
                 if i == 0:
                     for q in range(0, 101, 25):
-                        y = bot - q / 100 * (bot - top); c.create_line(pl, y, W - pr, y, fill=ui_theme.GRID); c.create_text(pl - 5, y, text=f"{q} %", anchor="e", fill=MUTED, font=("Segoe UI", 8))
+                        y = bot - q / 100 * (bot - top); c.create_line(pl, y, W - pr, y, fill=ui_theme.GRID); c.create_text(pl - 5, y, text=f"{q} %", anchor="e", fill=MUTED, font=fonts.f(8))
                 x = pl + i * (W - pl - pr) / 4; c.create_rectangle(x, 5, x + 8, 13, fill=col, outline="")
-                c.create_text(x + 13, 9, anchor="w", fill=FG, font=("Segoe UI Semibold", 9), text=f"{k} {val(k, vs[-1])}  ({val(k, lo)}–{val(k, hi)})")
+                c.create_text(x + 13, 9, anchor="w", fill=FG, font=fonts.f(9, "semi"), text=f"{k} {val(k, vs[-1])}  ({val(k, lo)}–{val(k, hi)})")
             c.create_line(*[q for t, v in p for q in (X(t), Y(v))], fill=col, width=2)
         for m in marks:
             if t0 <= m <= t1:
                 c.create_line(X(m), 18, X(m), H - pb, fill=MARK, dash=(2, 3))
-        c.create_text(pl, H - 7, anchor="w", fill=MUTED, font=("Segoe UI", 8), text=f"−{t1 - t0:.0f} s"); c.create_text(W - pr, H - 7, anchor="e", fill=MUTED, font=("Segoe UI", 8), text="teraz")
+        c.create_text(pl, H - 7, anchor="w", fill=MUTED, font=fonts.f(8), text=f"−{t1 - t0:.0f} s"); c.create_text(W - pr, H - 7, anchor="e", fill=MUTED, font=fonts.f(8), text="teraz")
 
     @staticmethod
     def _axis(vs):

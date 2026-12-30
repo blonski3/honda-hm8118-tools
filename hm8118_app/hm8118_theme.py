@@ -4,6 +4,9 @@ import base64, io, sys
 from tkinter import ttk
 import tkinter as tk
 
+import fonts
+import rounding
+
 # one palette for windows and plots (hm8118_core.DARK is updated from it in apply_theme)
 PALETTES = {
     "dark": {"bg": "#202020", "panel": "#2b2b2b", "field": "#3a3a3a", "fg": "#f5f5f5", "dim": "#b8b8b8",
@@ -19,16 +22,15 @@ C = dict(PALETTES["dark"])
 
 WIN11 = sys.platform == "win32" and sys.getwindowsversion().build >= 22000
 UI = "Segoe UI Variable Text" if WIN11 else "Segoe UI"
-UI_BIG = "Segoe UI Variable Display" if WIN11 else "Segoe UI"
-FONT = (UI, 10)
-FONT_B = (UI, 10, "bold")
-FONT_H = (UI_BIG, 13, "bold")
-FONT_MID = (UI, 12)
-FONT_RES = (UI_BIG, 22, "bold")
-FONT_TILE = (UI_BIG, 34, "bold")
-FONT_HINT = (UI, 10)
-FONT_TBL = (UI, 10)
-FONT_TBL_B = (UI, 9, "bold")
+FONT = fonts.f(10)
+FONT_B = fonts.f(10, "bold")
+FONT_H = fonts.f(13, "bold")
+FONT_MID = fonts.f(12)
+FONT_RES = fonts.f(22, "bold", num=True)
+FONT_TILE = fonts.f(34, "bold", num=True)
+FONT_HINT = fonts.f(10)
+FONT_TBL = fonts.f(10)
+FONT_TBL_B = fonts.f(9, "bold")
 MONO = ("Consolas", 10)
 
 _scale = [1.0]
@@ -109,6 +111,7 @@ class Tooltip:
     def show(self):
         self.job = None
         t = self.win = tk.Toplevel(self.w); t.wm_overrideredirect(True); t.configure(bg=C["border"])
+        rounding.round_window(t)
         tk.Label(t, text=self.text, bg=C["field"], fg=C["fg"], font=FONT, justify="left", wraplength=px(340),
                  padx=px(10), pady=px(7)).pack(padx=1, pady=1)
         t.update_idletasks()
@@ -134,7 +137,7 @@ def _card_image(root, fill, back, radius=8, border=None):
     return tk.PhotoImage(master=root, data=base64.b64encode(buf.getvalue())), r
 
 
-def apply_theme(root, mode="dark", zoom=1.0):
+def apply_theme(root, mode="dark", zoom=1.0, font=""):
     """mode: dark / light / system. zoom: size of the whole user interface."""
     mode = system_mode() if mode == "system" else mode if mode in PALETTES else "dark"
     _mode[0] = mode
@@ -151,6 +154,7 @@ def apply_theme(root, mode="dark", zoom=1.0):
     except (TypeError, ValueError, AttributeError):
         zoom = 1.0
     _scale[0] *= zoom
+    fonts.init(root, font)
     root.configure(bg=C["bg"])
     try:
         import sv_ttk
@@ -193,28 +197,12 @@ def apply_theme(root, mode="dark", zoom=1.0):
             st.layout(style, [(style + ".bg", {"sticky": "nsew"})])
         except Exception:  # noqa - without Pillow: square cards
             pass
-    try:  # buttons with a visible surface on the cards, scaled with the display (theme images are not)
-        im = {n: _card_image(root, C[f], C["panel"], 5, C[b])[0] for n, f, b in (
-            ("n", "field", "button_edge"), ("h", "hover", "button_edge"), ("p", "border", "border"), ("d", "panel", "border"),
-            ("an", "accent", "accent"), ("ah", "accent_hover", "accent_hover"))}
-        root._card_imgs += list(im.values())
-        for style, imgs in (("TButton", ("n", ("disabled", "d"), ("pressed", "p"), ("active", "h"))),
-                            ("Accent.TButton", ("an", ("disabled", "d"), ("pressed", "an"), ("active", "ah")))):
-            el = "HM" + style + ".bg"
-            st.element_create(el, "image", im[imgs[0]], *[(state, im[n]) for state, n in imgs[1:]], border=px(5), sticky="nsew")
-            st.layout(style, [(el, {"sticky": "nsew", "children": [("Button.padding", {"sticky": "nsew", "children": [
-                ("Button.label", {"sticky": "nsew"})]})]})])
-        st.layout("Toggle.TButton", st.layout("TButton"))
-        st.map("Accent.TButton", foreground=[("disabled", "#808080")])
-        st.configure("Accent.TButton", foreground=C["on_accent"])
-    except Exception:  # noqa - the theme's own buttons
-        pass
     # text
     st.configure("TLabel", background=C["bg"], foreground=C["fg"], font=FONT)
     for name, bg, fg, font in (
             ("Panel", "panel", "fg", FONT), ("Dim", "panel", "dim", FONT), ("Hint", "panel", "dim", FONT_HINT),
             ("H", "panel", "fg", FONT_H), ("Mid", "panel", "fg", FONT_MID), ("Bar", "bg", "dim", FONT),
-            ("TileName", "tile", "dim", FONT_B), ("TileVal", "tile", "fg", FONT_TILE), ("TileUnit", "tile", "dim", (UI_BIG, 18)),
+            ("TileName", "tile", "dim", FONT_B), ("TileVal", "tile", "fg", FONT_TILE), ("TileUnit", "tile", "dim", fonts.f(18)),
             ("TileSub", "tile", "dim", FONT_MID), ("BigStat", "tile", "fg", FONT_RES), ("BigRes", "tile", "fg", FONT_RES),
             ("Grid", "tile", "fg", ("Consolas", 11)), ("GridDim", "tile", "dim", FONT), ("GridH", "tile", "dim", FONT_B)):
         st.configure(name + ".TLabel", background=C[bg], foreground=C[fg], font=font)
@@ -248,10 +236,17 @@ def apply_theme(root, mode="dark", zoom=1.0):
     st.map("Treeview", background=[("selected", C["sel"])], foreground=[("selected", C["fg"])])
     for k, v in (("background", C["field"]), ("foreground", C["fg"]), ("font", FONT), ("selectBackground", C["sel"])):
         root.option_add(f"*TCombobox*Listbox.{k}", v)
-    if sys.platform == "win32":
+    try:
         import matplotlib
-        matplotlib.rcParams["font.family"] = ["Segoe UI", "DejaVu Sans"]
+        matplotlib.rcParams["font.family"] = fonts.mpl()
+    except Exception:  # noqa - headless tests
+        pass
     for w in ("TCombobox", "TEntry"):
         root.option_add(f"*{w}.font", FONT)
+    rounding.style_controls(root, {"bg": C["bg"], "panel": C["panel"], "field": C["field"], "hover": C["hover"],
+                                   "border": C["button_edge"], "accent": C["accent"], "accent_hover": C["accent_hover"]}, px)
+    st.map("Accent.TButton", foreground=[("disabled", "#808080")])
+    st.configure("Accent.TButton", foreground=C["on_accent"])
+    rounding.round_widgets(root, px)
     set_icon(root)
     dark_title(root)

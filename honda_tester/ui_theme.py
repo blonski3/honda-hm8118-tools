@@ -4,6 +4,9 @@ import sys
 import tkinter as tk
 from tkinter import ttk
 
+import fonts
+import rounding
+
 BG, PANEL, CARD, HOVER, BORDER = "#202020", "#2b2b2b", "#3a3a3a", "#454545", "#3d3d3d"
 SURF, ZEBRA, GRID = "#272727", "#2d2d2d", "#3b3b3b"          # tlo wykresow i list, co drugi wiersz, siatka
 FG, MUTED, OFF = "#f5f5f5", "#b8b8b8", "#808080"
@@ -88,7 +91,7 @@ def apply(root, font, small_bold):
     s.configure("TFrame", background=BG); s.configure("Panel.TFrame", background=PANEL)
     s.configure("TLabel", background=BG, foreground=FG); s.configure("Panel.TLabel", background=PANEL)
     s.configure("Muted.TLabel", foreground=MUTED); s.configure("PanelMuted.TLabel", background=PANEL, foreground=MUTED)
-    s.configure("Title.TLabel", background=PANEL, font=("Segoe UI Semibold", 14))
+    s.configure("Title.TLabel", background=PANEL, font=fonts.f(14, "semi"))
     s.configure("TButton", font=font, padding=(px(10), px(4)), width=-1)
     s.configure("Accent.TButton", font=small_bold, padding=(px(12), px(5)))
     if modern:  # przycisk kasowania: czerwony napis, zeby nie mylic ze zwyklym
@@ -104,8 +107,13 @@ def apply(root, font, small_bold):
     s.configure("TPanedwindow", background=BG); s.configure("Sash", sashthickness=px(6), background=PANEL)
     for k, v in (("background", CARD), ("foreground", FG), ("font", font), ("selectBackground", SEL)):
         root.option_add(f"*TCombobox*Listbox.{k}", v)
+    for w in ("TEntry", "TCombobox"):
+        root.option_add(f"*{w}.font", font)
     root.option_add("*Toplevel.background", BG)
     root.bind_class("Toplevel", "<Map>", lambda e: dark_title(e.widget), add="+")
+    rounding.style_controls(root, {"bg": BG, "panel": PANEL, "field": CARD, "hover": HOVER, "border": BORDER,
+                                   "accent": ACC, "accent_hover": ACC2}, px)
+    rounding.round_widgets(root, px)
     _icon(root)
     dark_title(root)
     return modern

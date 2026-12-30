@@ -1,4 +1,4 @@
-# Honda EJ6 tester 5.15
+# Honda EJ6 tester 5.16
 
 Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. Tylko odczyt; kody kasuje się osobnym przyciskiem po potwierdzeniu.
 
@@ -23,6 +23,10 @@ Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. T
 - **Logi** – CSV z Car Scannera, Live i Trasy: wykresy z zakresami w tle, analiza, wykresy PNG, hamownia z logu, tabela do Excela.
 - **Czujniki** – lista jak w Car Scannerze: z ECU, wyliczane, Honda, własne i reszta standardu OBD2.
 - **Ustawienia** – grupy: Auto, Adaptery, Trasa i Live, Moc i spalanie, Alarmy, Baza auta, Zaawansowane. Przy każdym polu jest opis i źródło wartości.
+
+## Zmiany w 5.16
+
+Lekko zaokrąglone rogi (przyciski, pola, zakładki, kafelki, wykresy, słupki). Ustawienia → Wygląd: wybór czcionki z podglądem i powrotem do domyślnej (działa też na wykresach). Nowe pliki `rounding.py` i `fonts.py`. Logika bez zmian.
 
 ## Zmiany w 5.15
 - **Nowy wygląd** w stylu Windows 11: ciemny motyw, ostry obraz przy skalowaniu 125–200 %, własna ikona. Motyw instaluje `start.bat`; bez internetu program działa w prostszym wyglądzie. Kolory i styl są w nowym pliku `ui_theme.py`.

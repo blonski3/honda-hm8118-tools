@@ -1,8 +1,9 @@
 """HM8118 core: instrument I/O, simulator, capacitor evaluation, plots, HTML report.
 GUI-independent (testable without Tk)."""
 import base64, cmath, datetime, html, io, json, math, os, random, re, statistics, threading, time
+from rounding import round_bars
 
-APP_VERSION = "0.13"
+APP_VERSION = "0.14"
 APP_AUTHOR = "project author"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(APP_DIR, "hm8118_config.json")
@@ -69,7 +70,7 @@ DEFAULT_CONFIG = {
     "instrument": {"range": 0, "avg_mode": 0, "avg_n": 4, "delay": 0, "cst_v": 0},
     "bins": [{"name": "BIN1", "dc": 5.0, "esr": 1.0}, {"name": "BIN2", "dc": 10.0, "esr": 1.5},
              {"name": "BIN3", "dc": 20.0, "esr": 2.5}],
-    "profiles": {}, "sound": False, "theme": "dark", "ui_zoom": 1.0, "window": {},
+    "profiles": {}, "sound": False, "theme": "dark", "ui_zoom": 1.0, "ui_font": "", "window": {},
 }
 
 SI = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1.0, "k": 1e3, "K": 1e3, "M": 1e6}
@@ -1169,6 +1170,7 @@ def draw_batch(fig, items, summary, ev, worst_first=False, pal=DARK, compact=Tru
         a1.axhline(tol, color=pal["band"], ls="--", lw=1); a1.axhline(-tol, color=pal["band"], ls="--", lw=1)
     a1.axhspan(-5, 5, color=SEV_GOOD, alpha=0.06, lw=0)
     b1 = a1.bar(x, [d if math.isfinite(d) else 0 for d in dev], width=width, color=col, edgecolor=pal["fg"], linewidth=0.3)
+    round_bars(b1)
     for b, d in zip(b1, dev):
         if math.isfinite(d) and abs(d) > tol:
             b.set_hatch("///"); b.set_edgecolor(pal["reject"]); b.set_linewidth(1.2)
@@ -1190,6 +1192,7 @@ def draw_batch(fig, items, summary, ev, worst_first=False, pal=DARK, compact=Tru
     else:
         col2 = sev_colors([i.get("esr_med") for i in its], 1.2, ev["esr_med_reject"])
     b2 = a2.bar(x, esr, width=width, color=col2, edgecolor=pal["fg"], linewidth=0.3)
+    round_bars(b2)
     lines = []
     if med:
         a2.axhline(med, color=pal["accent"], lw=1.2, label=f"median {fmt_ohm(med)}")
@@ -1210,6 +1213,7 @@ def draw_batch(fig, items, summary, ev, worst_first=False, pal=DARK, compact=Tru
     if summary.get("tan_delta_spec"):
         rr = [i["ref_ratio"] for i in its]
         b3 = a3.bar(x, rr, width=width, color=sev_colors(rr, ev["ref_warn"], ev["ref_reject"]), edgecolor=pal["fg"], linewidth=0.3)
+        round_bars(b3)
         a3.axhline(ev["ref_warn"], color=pal["warn"], ls="--", lw=1, label=f"{ev['ref_warn']:g}× spec (new)")
         a3.axhline(ev["ref_reject"], color=pal["reject"], ls="--", lw=1, label=f"{ev['ref_reject']:g}× spec (end of life)")
         _legend(a3, pal, top=compact)
@@ -1221,6 +1225,7 @@ def draw_batch(fig, items, summary, ev, worst_first=False, pal=DARK, compact=Tru
         md = statistics.median(ds) if ds else 1
         b3 = a3.bar(x, ds, width=width, color=sev_colors([d / md if md else None for d in ds], 1.2, 2.5),
                     edgecolor=pal["fg"], linewidth=0.3)
+        round_bars(b3)
         a3.set_ylabel("D = tanδ", fontsize=fs)
         a3.set_title("Loss factor D = tanδ" + (" (spec only for C @100 Hz)" if not tand_freq_ok(its[-1].get("f_c", 100))
                                               else " (set Rated V for spec comparison)"), **tkw)

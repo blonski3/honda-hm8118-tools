@@ -9,6 +9,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 import hm8118_analysis as ana
 import hm8118_core as core
+import fonts
 import reform_dp832 as reform
 from hm8118_core import fmt_freq, fmt_ohm, fmt_uF
 from hm8118_theme import C, FONT_B, Tooltip, px
@@ -198,6 +199,11 @@ class UiExt:
         self._row(s, "Size", lambda f: ttk.Combobox(f, textvariable=self.v_zoom, values=["90 %", "100 %", "110 %", "125 %", "150 %"], state="readonly", width=9), lw=14)
         self.hint(s, "Size of text and controls, in addition to the Windows display scaling. Default 100 %")
         ttk.Button(s, text="Save (used at the next start)", command=self.save_look).pack(fill="x", pady=2)
+        self.hint(s, "Font of the program and the plots", plain=True)
+        fonts.picker(s, self.cfg.get("ui_font", ""), self.save_font, {
+            "default": "Default (Segoe UI)", "save": "Use this font", "reset": "Back to default",
+            "note": "This font has digits of different widths, so the large readings stay in the default font."},
+            "Hint.TLabel", px(360)).pack(anchor="w", fill="x")
         # ---- timing and contact
         s = self.section(d, "Timing & contact check")
         self.v_par = {}
@@ -282,6 +288,13 @@ class UiExt:
         self.cfg["window"] = dict(self.cfg.get("window") or {}, sash=None)
         core.save_config(self.cfg)
         self.status("Appearance saved – close and start the program again to use it", C["ok"])
+
+    def save_font(self, family):
+        self.cfg["ui_font"] = family; core.save_config(self.cfg)
+        import matplotlib
+        matplotlib.rcParams["font.family"] = fonts.mpl()
+        self.refresh_batch()
+        self.status("Font saved", C["ok"])
 
     def _read_fields(self, rows):
         """rows: (label, text, lo, hi). Returns numbers; shows a message and returns None on the first invalid one."""
