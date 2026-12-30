@@ -907,9 +907,9 @@ class App(UiExt, tk.Tk):
         self.btn_meas = ttk.Button(left, text="▶  MEASURE  (Space / F5)", style="Accent.TButton", command=self.measure_next)
         self.btn_meas.pack(fill="x", pady=(8, 3))
         rb = ttk.Frame(left, style="Panel.TFrame"); rb.pack(fill="x")
-        ttk.Button(rb, text="Re-measure sel.", command=self.remeasure).pack(side="left", expand=True, fill="x", padx=1)
-        ttk.Button(rb, text="Delete sel. (Del)", command=self.delete_sel).pack(side="left", expand=True, fill="x", padx=1)
-        ttk.Button(left, text="Clear batch", command=self.clear_batch).pack(fill="x", pady=2)
+        ttk.Button(rb, text="Re-measure", command=self.remeasure).pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(rb, text="Delete", command=self.delete_sel).pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(rb, text="Clear all", command=self.clear_batch).pack(side="left", expand=True, fill="x", padx=1)
 
         self.v_autonext = tk.BooleanVar(value=False)
         ttk.Checkbutton(left, text="Auto-measure when part inserted", variable=self.v_autonext,
@@ -917,13 +917,8 @@ class App(UiExt, tk.Tk):
         self.lbl_det = ttk.Label(left, text="", style="Panel.TLabel", font=FONT_B); self.lbl_det.pack(anchor="w")
         self.lbl_detz = ttk.Label(left, text="", style="Dim.TLabel"); self.lbl_detz.pack(anchor="w")
 
-        self.btn_addref = ttk.Button(left, text="Add batch median to ESR reference", command=self.add_median_ref)
-        self.btn_addref.pack(fill="x", pady=(6, 2))
-        self.v_band = tk.BooleanVar(value=self.ev.get("show_band", True))
-        ttk.Checkbutton(left, text="Show tolerance band", variable=self.v_band, command=self.apply_eval).pack(anchor="w")
         self.lbl_last_why = ttk.Label(left, text="", style="Panel.TLabel", justify="left", wraplength=px(310),
                                       font=FONT_TBL); self.lbl_last_why.pack(anchor="w", pady=(2, 0))
-        self.lbl_sum = ttk.Label(left, text="", style="Dim.TLabel", justify="left"); self.lbl_sum.pack(anchor="w", pady=6)
 
         right = ttk.Frame(t); right.pack(side="left", fill="both", expand=True, pady=(px(8), 0))
         self.build_batch_bar(right)
@@ -937,6 +932,7 @@ class App(UiExt, tk.Tk):
         heads = ("ID", "Status", "C [µF]", "ΔC %", "D", "tanδ/spec", "ESR [Ω]", "ESR/ref", "ESR/med", "|Z| [Ω]", "Score", "Bin", "Reasons", "Note")
         self._bcols, self._bheads = cols, heads
         self.tree = ttk.Treeview(tf, columns=cols, show="headings", selectmode="extended", style="Batch.Treeview")
+        self.lbl_sum = ttk.Label(tf, text="", style="Dim.TLabel"); self.lbl_sum.pack(side="bottom", anchor="w", pady=(px(4), 0))
         for c_, h in zip(cols, heads):
             self.tree.heading(c_, text=h, command=lambda c_=c_: self.sort_by(c_))
             self.tree.column(c_, width=60, minwidth=30, stretch=c_ in ("reasons", "note"),
@@ -1052,8 +1048,7 @@ class App(UiExt, tk.Tk):
             if b["name"] == name:
                 self.batch = b; self.batch_to_ui(); return
 
-    def _measure_part(self, b, new_dut=True):
-        avg = max(1, int(self.v_avg.get() or 1))
+    def _measure_part(self, b, avg, new_dut=True):
         if new_dut:
             self.inst.new_dut(b["nominal"])
         pc, i1 = self.inst.stable_measure(b["f_c"], avg)
@@ -1081,11 +1076,12 @@ class App(UiExt, tk.Tk):
         b = self.batch
         pid = item_id or self.v_nextid.get().strip() or str(len(b["items"]) + 1)
         note = self.v_note.get() or ""
+        avg = max(1, int(self.v_avg.get() or 1))
 
         def job():
             self.ui(self.status, f"{'Re-measuring' if item_id else 'Measuring'} #{pid}…", C["accent"])
             try:
-                r = self._measure_part(b)
+                r = self._measure_part(b, avg)
             finally:
                 self.inst.park(b["f_c"])
             r.update(id=pid, note=note)
@@ -1176,7 +1172,7 @@ class App(UiExt, tk.Tk):
             if (not self._confirm_desc() or not self.read_batch_params(need_nominal=True)
                     or (self.inst and not self.discharge_ok())):
                 self.v_autonext.set(False); self._auto_on = False; return
-            if not self.run_job(self._auto_job, done=self._auto_end, name="Auto-measure", long="bar"):
+            if not self.run_job(self._auto_job, max(1, int(self.v_avg.get() or 1)), done=self._auto_end, name="Auto-measure", long="bar"):
                 self.v_autonext.set(False)
         else:
             self.stop_flag.set()
@@ -1198,7 +1194,7 @@ class App(UiExt, tk.Tk):
             return "part"
         return "other"
 
-    def _auto_job(self):
+    def _auto_job(self, avg):
         """v0.10: the batch is read again in every loop - a part always goes to the batch shown at that moment
         (v0.9 kept the batch from the start of auto-measure, so 'New batch' did not separate the results)."""
         sim = isinstance(self.inst, core.SimHM8118)
@@ -1217,7 +1213,7 @@ class App(UiExt, tk.Tk):
                             self.ui(self._auto_desc_stop); return
                         b = self.batch
                         try:
-                            r = self._measure_part(b, new_dut=False)
+                            r = self._measure_part(b, avg, new_dut=False)
                         except core.InstrumentError as e:
                             self.ui(self.status, core.user_error(e), C["warn"]); self.ui(self.log, f"auto-measure: {e}  raw: {self.inst.last_raw!r}"); stable = 0; continue
                         self.ui(self._auto_store, b, r)
@@ -1313,12 +1309,11 @@ class App(UiExt, tk.Tk):
         self.lbl_bref.configure(text="\n".join(ref) if ref else "Set Rated V for ESR ref and tanδ spec",
                                 foreground=C["warn"] if self._desc_pending else C["dim"])
         st = ana.batch_stats(b["items"], self.ev)
-        sig = fmt_ohm(st["ESR"]["std"]) if st["ESR"]["std"] else "—"
-        self.lbl_sum.configure(text=(f"n = {s['n']}:  OK {s['ok']}   WARN {s['warn']}   REJECT {s['reject']}\n"
-                                     f"C  median {fmt_uF(st['C']['median'], 4)}, σ {fmt_uF(st['C']['std'], 3) if st['C']['std'] else '—'}\n"
-                                     f"    {fmt_uF(st['C']['min'], 4)} … {fmt_uF(st['C']['max'], 4)}\n"
-                                     f"ESR  median {fmt_ohm(st['ESR']['median'], digits=4)}, σ {sig}\n"
-                                     f"    {fmt_ohm(st['ESR']['min'], digits=4)} … {fmt_ohm(st['ESR']['max'], digits=4)}") if s["n"] else "")
+        self.lbl_sum.configure(text=(f"n = {s['n']}:  OK {s['ok']}, WARN {s['warn']}, REJECT {s['reject']}   ·   "
+                                     f"C  median {fmt_uF(st['C']['median'], 4)}, σ {fmt_uF(st['C']['std'], 3) if st['C']['std'] else '—'}, "
+                                     f"{fmt_uF(st['C']['min'], 4)} … {fmt_uF(st['C']['max'], 4)}   ·   "
+                                     f"ESR  median {fmt_ohm(st['ESR']['median'], digits=4)}, σ {fmt_ohm(st['ESR']['std'], digits=3) if st['ESR']['std'] else '—'}, "
+                                     f"{fmt_ohm(st['ESR']['min'], digits=4)} … {fmt_ohm(st['ESR']['max'], digits=4)}") if s["n"] else "")
 
     def _fit_columns(self, rows):
         """Columns as wide as their numbers/header; Reasons and Note take the rest."""
@@ -1471,10 +1466,10 @@ class App(UiExt, tk.Tk):
         pr = ttk.Frame(left, style="Panel.TFrame"); pr.pack(fill="x", pady=2)
         for lab, a, b in (("C/ESR", "Cs [µF]", "ESR [Ω]"), ("|Z|/θ", "|Z| [Ω]", "θ [°]"), ("D/Ls", "D", "Ls [H]")):
             ttk.Button(pr, text=lab, command=lambda a=a, b=b: self._plot_pair(a, b)).pack(side="left", expand=True, fill="x", padx=1)
-        ttk.Label(left, text="Analysis (last trace)", style="H.TLabel").pack(anchor="w", pady=(10, 0))
-        self.lbl_sw = ttk.Label(left, text="", style="Panel.TLabel", justify="left", font=MONO); self.lbl_sw.pack(anchor="w")
 
         right = ttk.Frame(t, style="HMCard.TFrame", padding=px(8)); right.pack(side="left", fill="both", expand=True, pady=(px(8), 0))
+        self.lbl_sw = ttk.Label(right, text="", style="Panel.TLabel", justify="left", font=MONO)  # analysis of the last trace
+        self.lbl_sw.pack(side="bottom", anchor="w", padx=px(10), pady=(px(4), px(4)))
         self.fig_s = Figure(figsize=(9, 7), dpi=px(96))
         self.can_s = FigureCanvasTkAgg(self.fig_s, master=right)
         self.can_s.get_tk_widget().pack(fill="both", expand=True)
@@ -1546,6 +1541,7 @@ class App(UiExt, tk.Tk):
         interval = max(0.2, float(self.v_tint.get() or 1))
         avg = max(1, int(self.v_avg.get() or 1))
         tr["epoch"] = self._sweep_epoch
+        level0 = float(self.cfg.get("level_v", 1.0))
         bias_settle = float(self.cfg.get("bias_settle_s", 1.5))
         self.traces.append(tr)
 
@@ -1585,7 +1581,7 @@ class App(UiExt, tk.Tk):
             finally:
                 self.inst._set("rate", self.cfg.get("rate", 1), wait=False)
                 if k == "level":
-                    self.inst.set_level(float(self.v_level.get() or 1))
+                    self.inst.set_level(level0)
                 elif k == "bias":
                     self.inst.set_bias(0)
                 try:
@@ -1635,9 +1631,17 @@ class App(UiExt, tk.Tk):
         core.draw_sweep(self.fig_s, tk_, self.v_ptop.get(), self.v_pbot.get(), x_log=self.cfg.get("x_log", True),
                         xkind=self.v_skind.get(), band_pct=1.0 if self.v_skind.get() == "level" else None, ref=ref)
         self.can_s.draw_idle()
-        self.lbl_sw.configure(text=core.sweep_summary(tk_[-1], ref) if tk_ else "")
+        self.lbl_sw.configure(text=self._in_columns(core.sweep_summary(tk_[-1], ref)) if tk_ else "")
         r = self.sweep_ref.get(self.v_skind.get())
         self.lbl_sref.configure(text=f"REF: {r['name']}" if r else "REF: none (measure a good part, then ★)")
+
+    @staticmethod
+    def _in_columns(text, rows=4):
+        """Lines of the analysis side by side (4 rows), so that they fit under the plot."""
+        ls = text.split("\n")
+        cols = [ls[k:k + rows] for k in range(0, len(ls), rows)]
+        w = [max(map(len, c)) + 4 for c in cols]
+        return "\n".join("".join(c[k].ljust(n) for c, n in zip(cols, w) if k < len(c)).rstrip() for k in range(len(cols[0])))
 
     def _sweep_ref_shown(self):
         return self.sweep_ref.get(self.v_skind.get()) if self.v_showref.get() else None
@@ -1827,16 +1831,17 @@ class App(UiExt, tk.Tk):
 
     def connect(self):
         self.disconnect(); self._save_conn(); self.apply_meas(send=False)
-        dev = self._port_dev()
+        # Tk variables are read here, never in the worker thread
+        dev, sim, baud = self._port_dev(), bool(self.v_sim.get()), int(self.v_baud.get())
 
         def job():
-            if self.v_sim.get():
+            if sim:
                 inst = core.SimHM8118(self.cfg)
             else:
                 if not dev:
                     raise core.InstrumentError("No port selected – select one or press Auto-detect")
                 self.ui(self.status, f"Connecting {dev}…", C["accent"])
-                inst = core.SerialHM8118(self.cfg, dev, int(self.v_baud.get()))
+                inst = core.SerialHM8118(self.cfg, dev, baud)
             inst.apply_setup()  # sends CIRC (SER), level, rate, bias off
             inst.park(fc)
             self.ui(self._connected, inst)

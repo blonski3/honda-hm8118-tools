@@ -425,11 +425,14 @@ class UiExt:
         bar = ttk.Frame(right, style="HMCard.TFrame", padding=(px(8), px(5))); bar.pack(fill="x", pady=(0, px(8)))
         self.v_hist = tk.BooleanVar(value=False)
         ttk.Checkbutton(bar, text="Histogram", variable=self.v_hist, command=self.refresh_batch).pack(side="left", padx=4)
+        self.v_band = tk.BooleanVar(value=self.ev.get("show_band", True))
+        ttk.Checkbutton(bar, text="Tolerance band", variable=self.v_band, command=self.apply_eval).pack(side="left", padx=4)
         self.v_onlybad = tk.BooleanVar(value=False)
-        ttk.Checkbutton(bar, text="Table: only WARN / REJECT", variable=self.v_onlybad, command=self.refresh_batch).pack(side="left", padx=4)
+        ttk.Checkbutton(bar, text="Only WARN / REJECT", variable=self.v_onlybad, command=self.refresh_batch).pack(side="left", padx=4)
         self.v_sound = tk.BooleanVar(value=bool(self.cfg.get("sound")))
         ttk.Checkbutton(bar, text="Sound", variable=self.v_sound, command=self._sound_changed).pack(side="left", padx=4)
-        for t, fn in (("Reform capacitor…", self.open_reform), ("Compare batches…", self.open_compare), ("Export…", self.export_dialog)):
+        for t, fn in (("Reform capacitor…", self.open_reform), ("Compare batches…", self.open_compare),
+                      ("Median → ESR ref", self.add_median_ref), ("Export…", self.export_dialog)):
             ttk.Button(bar, text=t, command=fn).pack(side="right", padx=2)
 
     def _sound_changed(self):

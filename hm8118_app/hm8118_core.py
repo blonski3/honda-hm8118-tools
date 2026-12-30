@@ -1134,7 +1134,8 @@ def _esr_ylim(ax, esr, lines, pal, fs):
     k = 0
     for y, col, lab in lines:
         if y > ytop:
-            ax.text(0.005, 0.97 - 0.13 * k, f"↑ {lab}", transform=ax.transAxes, ha="left", va="top",
+            ax.annotate(f"↑ {lab}", (0.005, 1.0), xycoords="axes fraction", xytext=(0, -3 - (fs + 4) * k), textcoords="offset points",
+                    ha="left", va="top",
                     color=col, fontsize=fs - 0.5, zorder=20,
                     bbox=dict(boxstyle="round,pad=0.15", fc=pal["ax"], ec="none", alpha=0.8))
             k += 1

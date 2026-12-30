@@ -8,10 +8,12 @@ import tkinter as tk
 PALETTES = {
     "dark": {"bg": "#202020", "panel": "#2b2b2b", "field": "#3a3a3a", "fg": "#f5f5f5", "dim": "#b8b8b8",
              "accent": "#57c8ff", "ok": "#6ccb5f", "warn": "#fcb827", "reject": "#ff8a80", "sel": "#1f4e6b",
-             "tile": "#2b2b2b", "border": "#3d3d3d", "grid": "#404040", "on_accent": "#000000"},
+             "tile": "#2b2b2b", "border": "#3d3d3d", "grid": "#404040", "on_accent": "#000000", "hover": "#454545",
+             "button_edge": "#4a4a4a", "accent_hover": "#7bd3ff"},
     "light": {"bg": "#f3f3f3", "panel": "#ffffff", "field": "#ebebeb", "fg": "#1b1b1b", "dim": "#5a5a5a",
               "accent": "#0067c0", "ok": "#0f7b0f", "warn": "#9d5d00", "reject": "#c42b1c", "sel": "#cce4f7",
-              "tile": "#ffffff", "border": "#dcdcdc", "grid": "#e0e0e0", "on_accent": "#ffffff"},
+              "tile": "#ffffff", "border": "#dcdcdc", "grid": "#e0e0e0", "on_accent": "#ffffff", "hover": "#e0e0e0",
+              "button_edge": "#cfcfcf", "accent_hover": "#1a75c9"},
 }
 C = dict(PALETTES["dark"])
 
@@ -120,13 +122,13 @@ class Tooltip:
             self.win.destroy(); self.win = None
 
 
-def _card_image(root, fill, back):
+def _card_image(root, fill, back, radius=8, border=None):
     """Rounded rectangle, 9-patch source for a ttk image element."""
     from PIL import Image, ImageDraw
-    r, k = px(8), 4
+    r, k = px(radius), 4
     n = 2 * r + 4
     im = Image.new("RGB", (n * k, n * k), back)
-    ImageDraw.Draw(im).rounded_rectangle((0, 0, n * k - 1, n * k - 1), r * k, fill=fill, outline=C["border"], width=k)
+    ImageDraw.Draw(im).rounded_rectangle((0, 0, n * k - 1, n * k - 1), r * k, fill=fill, outline=border or C["border"], width=k)
     buf = io.BytesIO()
     im.resize((n, n), Image.LANCZOS).save(buf, "PNG")
     return tk.PhotoImage(master=root, data=base64.b64encode(buf.getvalue())), r
@@ -191,6 +193,22 @@ def apply_theme(root, mode="dark", zoom=1.0):
             st.layout(style, [(style + ".bg", {"sticky": "nsew"})])
         except Exception:  # noqa - without Pillow: square cards
             pass
+    try:  # buttons with a visible surface on the cards, scaled with the display (theme images are not)
+        im = {n: _card_image(root, C[f], C["panel"], 5, C[b])[0] for n, f, b in (
+            ("n", "field", "button_edge"), ("h", "hover", "button_edge"), ("p", "border", "border"), ("d", "panel", "border"),
+            ("an", "accent", "accent"), ("ah", "accent_hover", "accent_hover"))}
+        root._card_imgs += list(im.values())
+        for style, imgs in (("TButton", ("n", ("disabled", "d"), ("pressed", "p"), ("active", "h"))),
+                            ("Accent.TButton", ("an", ("disabled", "d"), ("pressed", "an"), ("active", "ah")))):
+            el = "HM" + style + ".bg"
+            st.element_create(el, "image", im[imgs[0]], *[(state, im[n]) for state, n in imgs[1:]], border=px(5), sticky="nsew")
+            st.layout(style, [(el, {"sticky": "nsew", "children": [("Button.padding", {"sticky": "nsew", "children": [
+                ("Button.label", {"sticky": "nsew"})]})]})])
+        st.layout("Toggle.TButton", st.layout("TButton"))
+        st.map("Accent.TButton", foreground=[("disabled", "#808080")])
+        st.configure("Accent.TButton", foreground=C["on_accent"])
+    except Exception:  # noqa - the theme's own buttons
+        pass
     # text
     st.configure("TLabel", background=C["bg"], foreground=C["fg"], font=FONT)
     for name, bg, fg, font in (
@@ -233,5 +251,7 @@ def apply_theme(root, mode="dark", zoom=1.0):
     if sys.platform == "win32":
         import matplotlib
         matplotlib.rcParams["font.family"] = ["Segoe UI", "DejaVu Sans"]
+    for w in ("TCombobox", "TEntry"):
+        root.option_add(f"*{w}.font", FONT)
     set_icon(root)
     dark_title(root)
