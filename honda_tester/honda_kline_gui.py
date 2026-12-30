@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 honda_kline_gui.py - Honda Civic EJ6 1996 (D16Y7): tester K-line / ELM327.
-Karty: Terminal (presety i komendy), Testy (diagnostyka, osiagi na drodze, Honda przez ELM, most Wi-Fi), Live (kafelki i wykresy,
-tryb szybki 1-3 dane), Trasa (logger jazdy), Logi (CSV Car Scanner / Live / Trasa), Czujniki (lista jak w Car Scannerze), Ustawienia.
+Karty: Trasa (logger jazdy), Live (profile odczytu, kafelki, wykresy, alarmy), Logi (CSV Car Scanner / Live / Trasa), Testy (diagnostyka,
+osiagi na drodze, protokol Hondy), Czujniki (lista jak w Car Scannerze), Ustawienia, Terminal (presety i komendy).
 Adaptery: kabel KKL 409.1 (CH340/FTDI, K-line + emulator ELM) albo ELM327 (Bluetooth COM / RFCOMM / USB).
 Pliki w tym samym folderze: kline_core, elm_core, trip_core, cs_csv, power_calc, charts, bt_scan. Python 3.8+ (tkinter), pyserial;
 wykresy PNG: matplotlib + numpy.
@@ -21,8 +21,8 @@ import bt_scan as B
 BASE = os.path.dirname(os.path.abspath(__file__))
 CFG_PATH = os.path.join(BASE, "kkl_gui_config.json")
 LOG_DIR = os.path.join(BASE, "logs")
-APP_VER = "5.13"
-CS.APP_TAG = APP_VER            # 5.13: nazwy CSV z wersja, np. "2026-12-29 07-15-00 v5.13.csv"
+APP_VER = "5.14"
+CS.APP_TAG = APP_VER            # 5.13: nazwy CSV z wersja, np. "2026-12-29 07-15-00 v5.14.csv"
 
 _AF = "AFBFB3B2C1DBB3"          # dane ramki wejscia w tryb Hondy (naglowek 68 6A F5, sume dokleja ELM)
 _ELM_FRESH = ["ATPC", "WAIT 6000", "ATSP3", "ATH1", "ATS1", "ATAL", "ATAT0", "ATSTFF"]
@@ -61,7 +61,7 @@ REMOVED_PRESETS = (
     "[ELM] Honda v5: ATSTFF + ATBD (jak terminal Car Scannera, v4.8)", "[KKL] Honda: wejscie + odczyt 00..2F (v4.6)",
     "[ELM] Twoje stare testy - poprawione (ISO + mode 21)", "[ELM] Mode 21 z naglowkiem 6C10F1 (v4.5)")
 DEFAULT_CFG = {"kind": "KKL", "port": "", "mac": "", "sim": False, "p4_ms": 2, "gap_ms": 60, "init_method": "break",
-               "b1s2": False, "fast": "0C,0B,0D,11,06", "slow": "07,05,0F,0E", "slow_every": 1, "cfg_ver": 58, "csv": True,
+               "b1s2": False, "fast": "0C,0B,0D,11,06", "slow": "07,05,0F,0E", "slow_every": 1, "cfg_ver": 59, "csv": True,
                "preset_delay_ms": 200, "elm_baud": 38400, "elm_proto": "3", "elm_rc": True,
                "elm_extra": "ATAT0;ATST16", "honda_baud": 10400, "honda_cmd": "20", "honda_len": "10",
                "honda_addr": "00,10,20", "honda_scan": False, "honda_wake": "", "honda_iso": True, "o2_seconds": 30,
@@ -73,15 +73,17 @@ DEFAULT_CFG = {"kind": "KKL", "port": "", "mac": "", "sim": False, "p4_ms": 2, "
                "alt_lo": T.ALT_LO_BELOW, "sniff_port": "",
                "car_mass": 1150.0, "car_cda": 0.62, "drive_loss": 13.0, "bridge_port": 35000,       # osiagi, most Wi-Fi
                "tps_min": 11.0, "tps_max": 93.0, "tyre": "185/60R14", "map_ref": 101.3,           # kalibracja przepustnicy, opony, MAP odniesienia
-               "live_mode": "all", "live3_ELM": ["RPM", "MAP", "TPS"], "live3_KKL": ["RPM", "MAP", "TPS"],
+               "live_mode": "profile", "live_profile": "Jazda", "live3_ELM": ["RPM", "MAP", "TPS"], "live3_KKL": ["RPM", "MAP", "TPS"],
                "live_series": ["RPM", "MAP", "TFT", "—"], "live_layout": "osobno", "live_win": "1 min",
                "presets": DEFAULT_PRESETS, "sensors": None,
-               # 5.10: Dojazd i priorytety odczytu trasy (puste = harmonogram bez zmian)
-               "trip_prio": [], "trip_prio_mul": 0.5, "commute_end_min": 3, "commute_split_h": 12, "commute_cmp_n": 5,
+               # 5.14: profile odczytu (wlasne: {nazwa: {main, side}}), progi alarmow Live
+               "trip_profile": "Jazda", "profiles": {}, "al_ect": 100, "al_volt": 13.2, "al_tft": 20, "al_sound": True,
+               "commute_end_min": 3, "commute_split_h": 12, "commute_cmp_n": 5,
                # 5.11: Dojazd bez rozruchu, KKL koniec ramki po dlugosci + P3, symulator ze zgaszonym silnikiem, test Hondy
                "commute_nostart_min": 20, "kkl_len_end": False, "kkl_p3_ms": 55, "sim_engine_off_s": 0, "honda_trip_min": 10}
 INT_KEYS = ("p4_ms", "gap_ms", "preset_delay_ms", "elm_baud", "honda_pause_ms", "bridge_port", "inj_ccmin", "car_mass", "kkl_p3_ms",
             "sim_engine_off_s")
+CFG_DETAIL = []                                    # 5.14: szczegoly techniczne tych problemow - tylko log sesji
 CFG_WARN = []                                      # 5.11: problemy z plikiem konfiguracji - pokazywane po starcie okna
 BAUDS = ("9600", "19200", "38400", "57600", "115200", "230400", "500000")      # standardowe predkosci ELM327 (USB / BT SPP)
 TYRES = ("175/70R13", "185/60R13", "175/65R14", "185/60R14", "185/65R14", "195/60R14", "185/55R15", "195/55R15",
@@ -111,6 +113,9 @@ UNITS = {"RPM": "rpm", "MAP": "kPa", "VAC": "kPa", "ECT": "°C", "IAT": "°C", "
          "IDC": "%", "TPS": "%", "Load": "%", "Timing": "°", "Speed": "km/h", "Wtrysk": "ms", "Zaplon": "°",
          "IACV": "%", "O2": "V", "Bateria": "V", "Baro": "kPa", "Moc": "KM szac.", "L/h": "szac.", "Moment": "Nm szac.",
          "L/100km": "szac.", "ELD": "A", "ALTF": "% (FR)", "CelJal": "rpm"}
+LOOP_TXT = {0: "–", 1: "otwarta", 2: "zamkn.", 4: "odcięcie", 8: "błąd", 16: "błąd O2"}      # kod petli paliwa na kafelku
+LIVE_FAST, LIVE_ADV = "Szybki: 1–3 wartości", "Zaawansowane: własna lista"
+ARCHIVE = tuple(k for k in DEFAULT_PRESETS if k.startswith("[ELM] Honda"))      # 5.14: zakonczone testy Hondy przez ELM -> Terminal, Archiwum
 POWER_TILES = ("Moc", "Moment", "L/h", "L/100km")                    # szacunek z power_calc
 
 
@@ -159,13 +164,16 @@ def load_cfg():
             if not isinstance(saved, dict):
                 raise ValueError("to nie jest słownik ustawień")
         except Exception as ex:
+            CFG_DETAIL.append(f"plik ustawień: {type(ex).__name__}: {ex}")
             bad = CFG_PATH + f".bad_{datetime.datetime.now():%Y%m%d_%H%M%S}"
             try:
                 os.replace(CFG_PATH, bad)
-                CFG_WARN.append(f"Plik ustawień był uszkodzony ({type(ex).__name__}: {ex}). Kopia: {os.path.basename(bad)}. "
-                                "Program działa na ustawieniach domyślnych – sprawdź Ustawienia (kalibracja, MAC, presety).")
+                CFG_WARN.append(f"Plik ustawień był uszkodzony. Program zachował jego kopię ({os.path.basename(bad)}) i działa na ustawieniach "
+                                "domyślnych. Sprawdź w Ustawieniach kalibrację, masę i adapter.")
             except OSError as ex2:
-                CFG_WARN.append(f"Plik ustawień jest uszkodzony i nie da się go przenieść ({ex2}). Ustawienia domyślne.")
+                CFG_DETAIL.append(f"przenoszenie pliku ustawień: {ex2}")
+                CFG_WARN.append("Plik ustawień jest uszkodzony i zablokowany przez inny program. Program działa na ustawieniach domyślnych. "
+                                "Zamknij drugą kopię programu i uruchom go ponownie.")
             saved = None
     try:
         if saved is None:
@@ -173,7 +181,7 @@ def load_cfg():
         ver = int(saved.get("cfg_ver", 0))
         presets = dict(DEFAULT_PRESETS)
         presets.update({k: v for k, v in saved.get("presets", {}).items() if k not in REMOVED_PRESETS and k not in DEFAULT_PRESETS})
-        cfg.update({k: v for k, v in saved.items() if k not in ("baro", "live_src", "drl")}); cfg["presets"] = presets
+        cfg.update({k: v for k, v in saved.items() if k not in ("baro", "live_src", "drl", "trip_prio", "trip_prio_mul")}); cfg["presets"] = presets
         if ver < 46:
             if saved.get("sensors"):
                 cfg["sensors"] = [x for x in saved["sensors"] if x.get("name") not in REMOVED_SENSORS]
@@ -188,11 +196,14 @@ def load_cfg():
             cfg["p4_ms"] = 2
         if ver < 58 and str(saved.get("fast", "")) == "0C,0B,0D,11" and str(saved.get("slow", "")) == "06,07,05,0F,0E":
             cfg["fast"], cfg["slow"] = DEFAULT_CFG["fast"], DEFAULT_CFG["slow"]     # 5.11: STFT w szybkich (TFT / IDC ze swiezego STFT)
+        if ver < 59 and saved.get("live_mode") == "all":    # 5.14: Live zaczyna od profilu; wlasna lista zostaje w "Zaawansowane"
+            cfg["live_mode"] = "profile"
         cfg["cfg_ver"] = DEFAULT_CFG["cfg_ver"]
     except LookupError:
         pass
     except Exception as ex:                                 # pojedyncze bledne pole - reszta ustawien zostaje
-        CFG_WARN.append(f"Ustawienia: część pól pominięta ({type(ex).__name__}: {ex}).")
+        CFG_DETAIL.append(f"pole ustawień: {type(ex).__name__}: {ex}")
+        CFG_WARN.append("Część ustawień była niepoprawna i została pominięta. Sprawdź kartę Ustawienia i zapisz ją ponownie.")
     for k in INT_KEYS:                                     # 5.9: ms, baud, port, masa, wtryskiwacze - liczby calkowite
         try:
             cfg[k] = int(round(float(cfg[k])))
@@ -235,6 +246,8 @@ class App:
         self._style(); self._build(); self._bind_marker_keys(); self.detect_ports()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(50, self._poll)
+        for x in CFG_DETAIL:
+            self._log("! " + x, force=True)
         for wmsg in CFG_WARN:                               # 5.11: uszkodzone ustawienia - log sesji i okno
             self._log("! " + wmsg, force=True)
             root.after(800, lambda m=wmsg: messagebox.showwarning("Ustawienia", m))
@@ -260,7 +273,7 @@ class App:
             except Exception:
                 pass
             try:
-                self.q.put(("status", f"błąd programu ({where}): {et.__name__}: {ev} – szczegóły w logu sesji"))
+                self.q.put(("status", "Program napotkał błąd, ale działa dalej. Jeśli coś nie reaguje, użyj Testy → Spakuj logi i prześlij plik ZIP."))
             except Exception:
                 pass
         self.root.report_callback_exception = lambda et, ev, tb: report("okno", et, ev, tb)
@@ -398,7 +411,7 @@ class App:
         nb = ttk.Notebook(self.root); nb.pack(fill="both", expand=True, padx=8, pady=8); self.nb = nb
         nb.bind("<<NotebookTabChanged>>", lambda e: self.root.after(60, self._rewrap_all))
         self.tabs = {}
-        for name in ("Terminal", "Testy", "Live", "Trasa", TAB_LOGS, TAB_SENS, "Ustawienia"):
+        for name in ("Trasa", "Live", TAB_LOGS, "Testy", TAB_SENS, "Ustawienia", "Terminal"):
             f = ttk.Frame(nb, padding=8); nb.add(f, text=name); self.tabs[name] = f
         self._build_terminal(); self._build_tests(); self._build_live(); self._build_trip(); self._build_logs(); self._build_sensors(); self._build_settings()
         self.status = ttk.Label(self.root, text="gotowy", style="Muted.TLabel", padding=(12, 0, 12, 6))
@@ -464,6 +477,8 @@ class App:
         ttk.Button(row, text="▶ Uruchom", style="Accent.TButton", command=self.run_preset).pack(side="left")
         ttk.Button(row, text="■ Stop", command=self.stop).pack(side="left", padx=4)
         ttk.Button(row, text="Edytuj", command=self.edit_presets).pack(side="left")
+        self.arch_var = tk.BooleanVar(value=False)          # 5.14: zakonczone testy osobno
+        ttk.Checkbutton(row, text="Archiwum", variable=self.arch_var, command=self._refresh_presets).pack(side="left", padx=(10, 0))
         ttk.Label(row, text="odstęp ms", style="Muted.TLabel").pack(side="left", padx=(12, 4))
         self.delay_var = tk.StringVar(value=str(self.cfg["preset_delay_ms"]))
         ttk.Entry(row, textvariable=self.delay_var, width=6).pack(side="left")
@@ -483,6 +498,8 @@ class App:
 
     def _preset_info(self):
         n = self.preset_cb.get(); d = PRESETS.get(n, ("własny preset",))[0]
+        if n in ARCHIVE:
+            d = "Zakończone: ten adapter ELM nie wchodzi w tryb Hondy (10 wariantów, 28.12). " + d
         self.preset_lbl.configure(text=f"{d}   →   " + "  ".join(self.cfg["presets"].get(n, [])))
 
     def _section(self, parent, title, desc, buttons, per_row=3):
@@ -747,9 +764,13 @@ class App:
         ttk.Checkbutton(btns, text="zapis CSV", variable=self.csv_var).pack(side="left", padx=12)
         self.live_mode_lbl = ttk.Label(btns, text="", style="Muted.TLabel"); self.live_mode_lbl._nowrap = True; self.live_mode_lbl.pack(side="right")
         row = ttk.Frame(f); row.pack(fill="x")
-        self.live_mode_var = tk.StringVar(value=self.cfg.get("live_mode", "all"))
-        for txt, val in (("Wszystkie dane", "all"), ("Szybki: tylko 1–3 dane", "fast3")):
-            ttk.Radiobutton(row, text=txt, value=val, variable=self.live_mode_var, command=self._live_mode_refresh).pack(side="left", padx=(0, 10))
+        ttk.Label(row, text="Profil").pack(side="left", padx=(0, 6))
+        m = self.cfg.get("live_mode", "profile")
+        self.live_mode_var = tk.StringVar(value=m if m in ("profile", "fast3", "all") else "profile")
+        self.live_prof_cb = ttk.Combobox(row, width=26, state="readonly"); self.live_prof_cb.pack(side="left", padx=(0, 8))
+        self.live_prof_cb.bind("<<ComboboxSelected>>", lambda e: self._live_prof_pick())
+        ttk.Button(row, text="Własny profil…", command=self.profile_edit).pack(side="left", padx=(0, 6))
+        ttk.Button(row, text="Ustaw to w Car Scannerze", command=self.cs_setup).pack(side="left", padx=(0, 12))
         self.fast3_fr = ttk.Frame(row); self.fast3 = []
         for i in range(3):
             c = ttk.Combobox(self.fast3_fr, width=11, state="readonly"); c.pack(side="left", padx=(0, 6)); self.fast3.append(c)
@@ -762,6 +783,8 @@ class App:
             ttk.Entry(self.pids_fr, textvariable=var, width=w).pack(side="left", padx=(0, 10))
         self.b1s2_var = tk.BooleanVar(value=bool(self.cfg.get("b1s2", False)))
         ttk.Checkbutton(self.pids_fr, text="sonda B1S2", variable=self.b1s2_var, command=self._b1s2_changed).pack(side="left")
+        self.live_prof_lbl = ttk.Label(f, text="", style="Muted.TLabel"); self.live_prof_lbl._wrap = True; self.live_prof_lbl.pack(anchor="w", pady=(4, 0))
+        self.alarm_lbl = tk.Label(f, text="", bg=BG, fg="#ffffff", font=("Segoe UI Semibold", 12), anchor="w", padx=8); self.alarm_lbl.pack(fill="x")
         self.tiles_fr = ttk.Frame(f); self.tiles_fr.pack(fill="x", pady=(8, 4))
         self.stats_lbl = ttk.Label(f, text="Kliknij kafelek, żeby dodać go do wykresu albo usunąć. Moc, moment i spalanie: szacunek z MAP (wzory w Ustawieniach).",
                                    style="Muted.TLabel"); self.stats_lbl._wrap = True; self.stats_lbl.pack(anchor="w")
@@ -783,9 +806,191 @@ class App:
         ttk.Checkbutton(crow, text="zatrzymaj obraz", variable=self.pause_var).pack(side="left", padx=12)
         self.canvas = tk.Canvas(f, bg="#0f1013", height=240, highlightthickness=0); self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", lambda e: self._draw_chart())
-        self._live_kind = None; self._live_mode_refresh()
+        self.live_on = False; self.live_rate = {}; self.live_target = {}; self.alm = {}; self._alm_since = {}; self._alm_on = set(); self._prof_applied = None
+        self._live_kind = None; self._profiles_refresh(); self._live_mode_refresh()
 
     LIVE_WIN = {"15 s": 15, "30 s": 30, "1 min": 60, "2 min": 120, "5 min": 300, "całość": 1e9}
+
+    # ================================================================ 5.14: profile odczytu (Live i Trasa), alarmy
+    def _live_link_mode(self, kind=None):
+        return "ELM" if (kind or self._test_kind()) == "ELM" else "HONDA"
+
+    def _pause_ms(self):
+        return float(self.cfg.get("honda_pause_ms", 20))
+
+    @staticmethod
+    def _sig_tile(s, kind):
+        """Nazwa kafelka sygnalu: jak PID (ELM) albo jak w protokole Hondy (KKL)."""
+        _, pid, hn = T.SIGNALS[s]
+        return hn if kind == "KKL" or pid is None else K.pid_name(pid)
+
+    def _profiles_refresh(self):
+        """Listy profili w Live i Trasie (po starcie i po zapisie wlasnego profilu)."""
+        ps = T.all_profiles(self.cfg); mode = self.live_mode_var.get()
+        if self.cfg.get("live_profile") not in ps:
+            self.cfg["live_profile"] = "Jazda"
+        self.live_prof_cb.configure(values=list(ps) + [LIVE_FAST, LIVE_ADV])
+        self.live_prof_cb.set({"fast3": LIVE_FAST, "all": LIVE_ADV}.get(mode, self.cfg["live_profile"]))
+        if hasattr(self, "trip_prof_cb"):
+            if self.cfg.get("trip_profile") not in list(ps) + [T.PROF_AUTO]:
+                self.cfg["trip_profile"] = "Jazda"
+            self.trip_prof_cb.configure(values=list(ps) + [T.PROF_AUTO]); self.trip_prof_cb.set(self.cfg["trip_profile"]); self._trip_prof_label()
+
+    def _live_prof_pick(self):
+        x = self.live_prof_cb.get(); self.live_mode_var.set({LIVE_FAST: "fast3", LIVE_ADV: "all"}.get(x, "profile"))
+        if self.live_mode_var.get() == "profile":
+            self.cfg["live_profile"] = x; self._prof_apply()
+        self.cfg["live_mode"] = self.live_mode_var.get(); self.save_cfg(); self._live_mode_refresh()
+        if self.live_on:
+            self.status.configure(text="Profil zmieni się po kliknięciu Stop i Start.")
+
+    def _prof_apply(self):
+        """Profil -> serie wykresu, uklad i okno czasu."""
+        p = T.all_profiles(self.cfg).get(self.cfg.get("live_profile"))
+        if not p:
+            return
+        kind = self._test_kind(); ns = [self._sig_tile(s, kind) for s in p["chart"]]
+        for c, n in zip(self.chart_cbs, ns + ["—"] * 4):
+            c.set(n)
+        self.layout_cb.set(p["layout"]); self.win_cb.set(p["win"] if p["win"] in self.LIVE_WIN else "2 min")
+        self._prof_applied = (self.cfg["live_profile"], kind); self._chart_changed()
+
+    def _live_prof_label(self):
+        m = self.live_mode_var.get(); ps = T.all_profiles(self.cfg); p = ps.get(self.cfg.get("live_profile"))
+        if m == "profile" and p:
+            txt = f"{p['use'][:1].upper() + p['use'][1:]}. Przewidywane odstępy: {T.forecast_text(p, self._live_link_mode(), self._pause_ms())}"
+        elif m == "fast3":
+            txt = "Czytane są tylko wybrane wartości, bez alarmów."
+        else:
+            txt = "Własna lista danych (kody PID szesnastkowo). Zwykle wystarcza profil." if self._test_kind() == "ELM" else "Wszystkie bloki Hondy z Ustawień."
+        self.live_prof_lbl.configure(text=txt)
+
+    def profile_edit(self):
+        """Okno wlasnego profilu: sygnaly glowne / towarzyszace, towarzysze dolaczani sami, przewidywane odstepy od razu."""
+        ps = T.all_profiles(self.cfg); base = self.cfg.get("live_profile", "Jazda"); own = self.cfg.setdefault("profiles", {})
+        win = tk.Toplevel(self.root); win.title("Własny profil odczytu"); win.configure(bg=BG); win.transient(self.root)
+        fr = ttk.Frame(win, padding=12); fr.pack(fill="both", expand=True)
+        ttk.Label(fr, text="Nazwa").grid(row=0, column=0, sticky="w")
+        name = tk.StringVar(value=base if base in own else f"{base} (własny)"); ttk.Entry(fr, textvariable=name, width=30).grid(row=0, column=1, columnspan=2, sticky="w", pady=4)
+        ttk.Label(fr, text="Dodaj grupę").grid(row=1, column=0, sticky="w")
+        grp = {T.SIGNALS[s][0]: ((s,), c) for s, c in T.COMPANIONS.items()}; grp.update(T.GROUPS)
+        gcb = ttk.Combobox(fr, values=list(grp), width=18, state="readonly"); gcb.grid(row=1, column=1, sticky="w", pady=4)
+        ttk.Label(fr, text="Główne są czytane w każdym cyklu, towarzyszące po jednym na cykl. Wybranie głównego dołącza jego towarzyszy.",
+                  style="Muted.TLabel", wraplength=560, justify="left").grid(row=2, column=0, columnspan=4, sticky="w", pady=(0, 6))
+        opts = ("—", "główny", "towarzyszący"); vs = {}; p0 = ps.get(base) or T.PROFILES["Jazda"]
+        lab = ttk.Label(fr, text="", style="Muted.TLabel", wraplength=560, justify="left")
+        msg = ttk.Label(fr, text="", foreground=RED, wraplength=560, justify="left")
+        def cur():
+            return {"main": [s for s in vs if vs[s].get() == "główny"], "side": [s for s in vs if vs[s].get() == "towarzyszący"]}
+        def show():
+            p = T.clean_profile(cur())
+            lab.configure(text="Wybierz co najmniej jeden główny sygnał." if not p else
+                          f"ELM327: {T.forecast_text(p, 'ELM') or '–'}\nKKL (Live): {T.forecast_text(p, 'HONDA', self._pause_ms()) or '–'}")
+        def add(sigs, side=()):
+            for s in sigs:
+                vs[s].set("główny")
+            for s in T.with_companions(sigs, side):
+                if vs[s].get() == "—":
+                    vs[s].set("towarzyszący")
+            show()
+        for i, (s, (lb, _, _)) in enumerate(T.SIGNALS.items()):
+            vs[s] = tk.StringVar(value="główny" if s in p0["main"] else "towarzyszący" if s in p0["side"] else "—")
+            ttk.Label(fr, text=lb).grid(row=3 + i // 2, column=i % 2 * 2, sticky="w", padx=(0 if i % 2 == 0 else 16, 6), pady=2)
+            c = ttk.Combobox(fr, textvariable=vs[s], values=opts, width=13, state="readonly"); c.grid(row=3 + i // 2, column=i % 2 * 2 + 1, sticky="w")
+            c.bind("<<ComboboxSelected>>", lambda e, s=s: add((s,)) if vs[s].get() == "główny" else show())
+        gcb.bind("<<ComboboxSelected>>", lambda e: add(*grp[gcb.get()]))
+        r0 = 3 + (len(T.SIGNALS) + 1) // 2; lab.grid(row=r0, column=0, columnspan=4, sticky="w", pady=(8, 0)); msg.grid(row=r0 + 1, column=0, columnspan=4, sticky="w")
+        def save():
+            n = name.get().strip(); p = cur()
+            if not n or n in T.PROFILES or n in (T.PROF_AUTO, LIVE_FAST, LIVE_ADV):
+                msg.configure(text="Podaj inną nazwę – ta jest pusta albo należy do wbudowanego profilu."); return
+            if not any(T.SIGNALS[s][1] is not None for s in p["main"]):
+                msg.configure(text="Wybierz co najmniej jeden główny sygnał z silnika, np. RPM."); return
+            own[n] = p; self.cfg["live_profile"] = n; self.live_mode_var.set("profile"); self.cfg["live_mode"] = "profile"
+            self.save_cfg(); self._profiles_refresh(); self._prof_apply(); self._live_mode_refresh(); win.destroy()
+            self.status.configure(text=f"Zapisano profil „{n}”. Jest na liście w Live i Trasie.")
+        def delete():
+            n = name.get().strip()
+            if n not in own:
+                msg.configure(text="Usunąć można tylko własny profil."); return
+            del own[n]; self.save_cfg(); self._profiles_refresh(); self._live_mode_refresh(); win.destroy()
+        b = ttk.Frame(fr); b.grid(row=r0 + 2, column=0, columnspan=4, sticky="e", pady=(10, 0))
+        ttk.Button(b, text="Zapisz", style="Accent.TButton", command=save).pack(side="right")
+        ttk.Button(b, text="Anuluj", command=win.destroy).pack(side="right", padx=6)
+        ttk.Button(b, text="Usuń", command=delete).pack(side="right")
+        show(); self._prof_win = win
+
+    def _cs_text(self, p):
+        """Instrukcja ustawienia profilu w Car Scannerze (nazwy czujnikow jak w wersji angielskiej)."""
+        nm = lambda s: CS.VOLT if s == "volt" else T.FUELSYS[0] if s == "loop" else CS.CS_NAMES[T.SIGNALS[s][1]][0] if T.SIGNALS[s][1] in CS.CS_NAMES else None
+        sig = [n for n in (nm(s) for s in list(p["main"]) + list(p["side"])) if n]; first, rest = sig[:4], sig[4:]; c = lambda x: f"{x:.1f}".replace(".", ",")
+        L = ["1. W Car Scannerze utwórz nowy ekran z 4 wskaźnikami:"] + [f"   • {n}" for n in first]
+        L += ["2. Zostań na tym ekranie przez całą jazdę. Aplikacja nagrywa tylko czujniki widoczne na ekranie.",
+              "3. Po jeździe wyeksportuj nagranie jako CSV #1.", "",
+              f"Każdy dodatkowy czujnik wydłuża cykl o ok. 0,23 s: przy {len(first)} czujnikach każdy jest czytany co ok. {c(0.23 * len(first))} s"
+              + (f", przy {len(sig)} co ok. {c(0.23 * len(sig))} s." if rest else ".")]
+        if rest:
+            L += ["", "Pominięte, dodaj tylko w razie potrzeby: " + ", ".join(rest) + "."]
+        return "\n".join(L)
+
+    def cs_setup(self):
+        p = T.all_profiles(self.cfg).get(self.cfg.get("live_profile")) or T.PROFILES["Jazda"]; txt = self._cs_text(p)
+        win = tk.Toplevel(self.root); win.title("Ustaw to w Car Scannerze"); win.configure(bg=BG); win.transient(self.root)
+        fr = ttk.Frame(win, padding=14); fr.pack(fill="both", expand=True)
+        ttk.Label(fr, text=f"Profil: {self.cfg.get('live_profile')}", font=("Segoe UI Semibold", 11)).pack(anchor="w")
+        ttk.Label(fr, text=txt, wraplength=560, justify="left").pack(anchor="w", pady=8)
+        b = ttk.Frame(fr); b.pack(fill="x")
+        ttk.Button(b, text="Zamknij", command=win.destroy).pack(side="right")
+        def copy():
+            self.root.clipboard_clear(); self.root.clipboard_append(txt); self.status.configure(text="Skopiowano instrukcję.")
+        ttk.Button(b, text="Kopiuj", command=copy).pack(side="right", padx=6); self._cs_win = win
+
+    def _alm_put(self, **kw):
+        """Watek Live -> wartosci do alarmow (z czasem odczytu)."""
+        now = time.monotonic()
+        with self.live_lock:
+            for k, v in kw.items():
+                if v is not None:
+                    if k == "dtc" and "dtc0" not in self.alm:
+                        self.alm["dtc0"] = (v, now)
+                    self.alm[k] = (v, now)
+
+    ALM_AGE = {"rpm": 10.0, "tft": 15.0, "ect": 60.0, "volt": 60.0}
+
+    def _update_alarms(self):
+        """Pasek alarmu, kolor i dzwiek. Dziala tylko w trakcie Live."""
+        now = time.monotonic()
+        with self.live_lock:
+            v = {k: x for k, (x, t) in self.alm.items() if now - t <= self.ALM_AGE.get(k, 1e9)} if self.live_on else {}
+        cur = {k: (txt, hold) for k, txt, hold in T.alarms(v, self.cfg)}
+        self._alm_since = {k: self._alm_since.get(k, now) for k in cur}
+        on = {k for k, (_, hold) in cur.items() if now - self._alm_since[k] >= hold}
+        for k in on - self._alm_on:
+            self._log(f"! ALARM: {cur[k][0]}", force=True); self._beep()
+        self._alm_on = on; txt = "   ·   ".join("⚠ " + cur[k][0] for k in cur if k in on)
+        if txt != self.alarm_lbl.cget("text"):
+            self.alarm_lbl.configure(text=txt, bg=RED if txt else BG)
+
+    def _beep(self):
+        if not self.cfg.get("al_sound", True):
+            return
+        def play():
+            try:
+                import winsound
+                for f_ in (1200, 900, 1200):
+                    winsound.Beep(f_, 250)
+            except (ImportError, RuntimeError):
+                pass
+        if sys.platform.startswith("win"):
+            threading.Thread(target=play, daemon=True).start()
+        else:
+            self.root.bell()
+
+    def _live_begin(self, targets):
+        """Start Live: docelowe odstepy kafelkow i czyste alarmy."""
+        with self.live_lock:
+            self.live_target = dict(targets); self.live_rate = {}; self.alm = {}
+        self._alm_since = {}; self._alm_on = set(); self.live_on = True
 
     def _live_names(self, kind):
         """Nazwy do wyboru w trybie szybkim: {nazwa: PID} dla ELM, {nazwa: adres} dla KKL."""
@@ -816,8 +1021,12 @@ class App:
             w.pack_forget()
         if fast:
             self.fast3_fr.pack(side="left")
-        elif kind == "ELM":
+        elif kind == "ELM" and self.live_mode_var.get() == "all":
             self.pids_fr.pack(side="left")
+        self.live_prof_cb.set({"fast3": LIVE_FAST, "all": LIVE_ADV}.get(self.live_mode_var.get(), self.cfg.get("live_profile", "Jazda")))
+        self._live_prof_label()
+        if hasattr(self, "trip_prof_cb"):
+            self._trip_prof_label()
         if self._live_kind != kind:
             self._live_kind = kind; names = list(self._live_names(kind)); sel = self.cfg.get("live3_" + kind) or []
             for i, c in enumerate(self.fast3):
@@ -825,8 +1034,7 @@ class App:
 
     def _b1s2_changed(self):
         self.cfg["b1s2"] = bool(self.b1s2_var.get()); self.save_cfg()
-        self.status.configure(text="B1S2 (0115): " + ("odczyt włączony" if self.cfg["b1s2"] else "pominięta")
-                              + " od następnego Start (Live / Trasa)")
+        self.status.configure(text="Sonda B1S2: " + ("częstszy odczyt" if self.cfg["b1s2"] else "zwykły odczyt") + " od następnego startu Live albo Trasy.")
 
     # Baza danych auta: (temat, rodzaj, dane). POMIAR = z logow, WNIOSEK = z pomiarow i kodu, HIPOTEZA = do testu.
     CAR_DB = (
@@ -902,6 +1110,10 @@ class App:
                                                  ("tyre", "Opony", TYRES)))
         block(cols2, "Kalibracja (silnik zgaszony)", (("tps_min", "Przepustnica zamknięta [% PID 0111]"), ("tps_max", "Przepustnica pełna [% PID 0111]"),
                                                      ("map_ref", "MAP odniesienia [kPa]"), ("sim_engine_off_s", "Symulator: silnik zgaszony [s]")))
+        cols3 = ttk.Frame(f); cols3.pack(fill="x", pady=(8, 0))
+        a_, n = block(cols3, "Alarmy w Live", (("al_ect", "Temperatura cieczy powyżej [°C]"), ("al_volt", "Napięcie przy pracy poniżej [V]"), ("al_tft", "Korekta paliwa (TFT) poza ± [%]")))
+        self.al_snd = tk.BooleanVar(value=bool(self.cfg.get("al_sound", True)))
+        ttk.Checkbutton(a_, text="dźwięk alarmu (także przy nowym kodzie i kontrolce silnika)", variable=self.al_snd).grid(row=n, column=0, columnspan=2, sticky="w")
         self._build_variants(f)
         ttk.Button(f, text="Zapisz ustawienia", style="Accent.TButton", command=self.save_settings).pack(anchor="w", pady=10)
         def table(title, rows):
@@ -975,7 +1187,7 @@ class App:
             if sb:
                 K.parse_blocks(sb)
         except ValueError as ex:
-            return f"Warianty: niepoprawna liczba albo blok ({ex})."
+            self._plain(ex, "warianty"); return "Nie zapisano: w sekcji „Do potwierdzenia w aucie” jest niepoprawna wartość. Wpisz liczby, np. 13,75."
         if not 0.5 <= idv <= 20:
             return "Zapłon Hondy: dzielnik 0,5–20."
         if not 12.0 <= lo < hi <= 15.0:
@@ -1109,11 +1321,11 @@ class App:
         vals = [f"{d}  |  {desc}" for _, d, desc in ports]
         self.port_cb.configure(values=vals)
         if not ports:
-            self.port_cb.set(""); self.status.configure(text="brak portów COM (pyserial zainstalowany? adapter sparowany/podłączony?)"); return
+            self.port_cb.set(""); self.status.configure(text="Nie znaleziono adaptera. Podłącz kabel albo sparuj adapter w Windows (Ustawienia → Bluetooth) i kliknij Wykryj."); return
         pick = vals[0] if ports[0][0] >= 70 else next((v for v in vals if v.split()[0] == self.cfg.get("port")), vals[0])
         self.port_cb.set(pick)
-        self.status.configure(text=f"{kind}: {len(ports)} port(y); wybrano {pick.split()[0]}"
-                              + ("" if ports[0][0] >= 70 else " (nie rozpoznano adaptera - sprawdź ręcznie)"))
+        self.status.configure(text=f"Wybrano {pick.split()[0]}. Kliknij Połącz." if ports[0][0] >= 70
+                              else f"Nie rozpoznano adaptera, wybrano {pick.split()[0]}. Sprawdź port na liście i kliknij Połącz.")
 
     def toggle_connect(self):
         if self.be:
@@ -1128,11 +1340,11 @@ class App:
         kind = self.kind_var.get(); sim = self.sim_var.get(); mac = self.mac_var.get().strip()
         if mac and kind == "ELM" and not sim:             # MAC w formacie 00:1D:A5:68:98:8B
             if not B.norm_mac(mac):
-                messagebox.showwarning("MAC", f"'{mac}' to nie jest MAC Bluetooth (6 bajtów hex, np. 00:1D:A5:68:98:8B)."); return
+                messagebox.showwarning("Adres Bluetooth", f"„{mac}” nie jest adresem Bluetooth adaptera.\n\nKliknij Skanuj BT i wybierz adapter z listy albo wyczyść to pole i wybierz port."); return
             mac = B.norm_mac(mac); self.mac_var.set(mac)
         port = (self.port_cb.get().split() or [""])[0]
         if not sim and not port and not (kind == "ELM" and mac):
-            messagebox.showwarning("Port", "Wybierz port, wpisz MAC (ELM) albo zaznacz Symulator."); return
+            messagebox.showwarning("Nie wybrano adaptera", "Program nie wie, z czym się połączyć.\n\nWybierz port z listy, użyj Skanuj BT albo zaznacz Symulator."); return
         if self._connecting:
             return
         # port/RFCOMM otwierany w tle - okno nie zamarza, gdy adapter BT jest wylaczony
@@ -1142,15 +1354,13 @@ class App:
             try:
                 be = self._open_backend(kind, port, mac, sim, self.term_out)
                 self.q.put(("conn", (be, kind, port, mac, sim)))
-            except ImportError:
-                self.q.put(("conn_err", ("pyserial", "Brak pyserial. W konsoli: pip install pyserial")))
             except Exception as ex:
-                self.q.put(("conn_err", ("Połączenie", f"Nie można otworzyć {mac or port}:\n{ex}")))
+                self.q.put(("conn_err", ("Nie udało się połączyć", f"Nie udało się połączyć z {mac or port}.\n\n" + self._plain(ex, "łączenie"))))
         threading.Thread(target=opener, daemon=True).start()
 
     def _on_connect_error(self, title, msg):
         self._connecting = False; self.conn_btn.state(["!disabled"]); self.conn_btn.configure(text="Połącz")
-        self._set_pill("ROZŁĄCZONY", "#3a3d44"); self.status.configure(text="nie połączono")
+        self._set_pill("ROZŁĄCZONY", "#3a3d44"); self.status.configure(text="Nie połączono. Sprawdź adapter i kliknij Połącz.")
         messagebox.showerror(title, msg)
 
     def _on_connected(self, be, kind, port, mac, sim):
@@ -1165,7 +1375,7 @@ class App:
         self._set_pill(f"{kind} · {where}", ACC2)
         self.term_out(f"=== połączono {kind} {where} ===")
         self._steps_refresh()
-        self._run(lambda: self.term_out(f"adapter: {self.be.start()}"))
+        self._run(lambda: self.term_out(f"adapter: {self.be.start()}"), name="łączenie z adapterem")
 
     def _link_cfg(self):
         c = self.cfg
@@ -1223,40 +1433,66 @@ class App:
         return False
 
     # ================================================================ workers
-    def _run(self, fn, out=None):
+    NOT_CONN = "Program nie jest połączony z autem.\n\nWybierz adapter u góry okna i kliknij Połącz. Bez auta zaznacz Symulator."
+
+    def _busy(self):
+        """5.14: czy cos juz dziala; pasek stanu podaje nazwe zadania."""
+        if not (self.worker and self.worker.is_alive()):
+            return False
+        self.status.configure(text=f"Trwa: {getattr(self, 'task', '') or 'inne zadanie'}. Poczekaj na koniec albo kliknij Stop."); return True
+
+    def _plain(self, ex, where):
+        """5.14: blad po ludzku (co sie stalo i co zrobic). Szczegoly techniczne ida do logu sesji."""
+        self._log(f"! {where}: {type(ex).__name__}: {ex}\n" + "".join(traceback.format_exception(type(ex), ex, ex.__traceback__)), force=True)
+        s = f"{type(ex).__name__} {ex}".lower()
+        if isinstance(ex, ImportError):
+            lib = "matplotlib" if "matplotlib" in s or "numpy" in s else "pyserial"
+            return f"Brakuje biblioteki {lib}. Zamknij program i uruchom go przez start.bat – doinstaluje ją sam."
+        if "permissionerror" in s or "access is denied" in s or "odmowa" in s:
+            return "Port albo plik jest zajęty przez inny program. Zamknij drugą kopię programu, Car Scanner lub Excela i spróbuj ponownie."
+        if "filenotfound" in s or "could not open port" in s or "no such file" in s:
+            return "Nie ma takiego portu albo pliku. Podłącz adapter (Bluetooth: sparuj w Windows), kliknij Wykryj i wybierz go ponownie."
+        if "timed out" in s or "timeout" in s or "10060" in s or "10061" in s or "refused" in s:
+            return "Adapter nie odpowiada. Sprawdź, czy jest w gnieździe OBD, zapłon jest włączony i telefon nie jest z nim połączony."
+        if isinstance(ex, OSError):
+            return "Połączenie z adapterem zostało przerwane. Sprawdź wtyczkę i zapłon, potem kliknij Rozłącz i Połącz."
+        return "Program napotkał błąd i przerwał tę czynność. Spróbuj ponownie; jeśli się powtórzy, użyj Testy → Spakuj logi i prześlij plik ZIP."
+
+    def _run(self, fn, out=None, name="zadanie"):
         if not self.be:
-            messagebox.showinfo("Połączenie", "Najpierw kliknij Połącz (albo zaznacz Symulator)."); return False
+            messagebox.showinfo("Brak połączenia", self.NOT_CONN); return False
         if self.worker and self.worker.is_alive():
-            self.status.configure(text="trwa inne zadanie - kliknij Stop"); return False
+            self._busy(); return False
         if out:
             self.be.set_out(out)
-        self.stop_evt.clear()
+        self.stop_evt.clear(); self.task = name
         def wrap():
             try:
                 fn()
             except K.Aborted:                             # Stop w trakcie czekania
                 (out or self.term_out)("--- przerwano (Stop) ---")
             except OSError as ex:                         # zerwane polaczenie - czytelny komunikat
-                (out or self.term_out)(f"! POLACZENIE ZERWANE: {ex}. Kliknij Rozłącz -> Połącz (Live i Pełny test łączą się same).")
+                (out or self.term_out)(f"! Przerwane: {name}. " + self._plain(ex, name))
                 self.q.put(("pill", ("ZERWANE", RED)))
-            except Exception:
-                (out or self.term_out)("! BLAD:\n" + traceback.format_exc())
+            except Exception as ex:
+                (out or self.term_out)(f"! Przerwane: {name}. " + self._plain(ex, name))
             finally:
                 self.q.put(("status", "gotowy"))
         self.worker = threading.Thread(target=wrap, daemon=True); self.worker.start()
-        self.status.configure(text="pracuje..."); return True
+        self.status.configure(text=f"Trwa: {name}…"); return True
 
     def stop(self):
         self.stop_evt.set()
 
     def _need(self, kind):
         if self.be and self.be.kind != kind:
-            messagebox.showinfo("Adapter", f"Ten test wymaga połączenia przez {kind}."); return False
+            messagebox.showinfo("Inny adapter", f"Ten test działa tylko przez {'adapter ELM327' if kind == 'ELM' else 'kabel KKL'}, a połączony jest drugi.\n\n"
+                                "Kliknij Rozłącz, wybierz właściwy adapter u góry okna i kliknij Połącz."); return False
         return True
 
     # ================================================================ terminal
     def _confirm_clear(self):
-        return messagebox.askyesno("Kasowanie błędów (04)",
+        return messagebox.askyesno("Kasowanie kodów błędów",
             "Skasować kody błędów?\n\nZnikną: kody DTC, freeze frame, gotowość monitorów OBD.\n"
             "ECU zacznie od nowa uczyć się korekt paliwa i biegu jałowego.\n\n"
             "Silnik WYŁĄCZONY, zapłon ON.", icon="warning")
@@ -1270,11 +1506,11 @@ class App:
         allow = bool(b and b[0] == 0x04)
         if allow and not self._confirm_clear():
             self.term_out("kasowanie anulowane"); return
-        self._run(lambda: self.be.terminal(cmd, allow), self.term_out)
+        self._run(lambda: self.be.terminal(cmd, allow), self.term_out, name="komenda z Terminala")
 
     def _term_help(self):
         if self.be and self.be.kind == "KKL":
-            self._run(lambda: self.be.terminal("HELP"), self.term_out)
+            self._run(lambda: self.be.terminal("HELP"), self.term_out, name="pomoc adaptera")
         else:
             self.term_out("ELM: komendy idą prosto do adaptera (ATZ, ATI, ATDP, ATRV, ATSP3, 0100, 03...). "
                           "04 = kasowanie, z potwierdzeniem.")
@@ -1286,7 +1522,7 @@ class App:
         self.cmd_var.set(self.history[self.hist_pos] if self.hist_pos < len(self.history) else "")
 
     def _refresh_presets(self):
-        names = list(self.cfg["presets"].keys()); self.preset_cb.configure(values=names)
+        names = [n for n in self.cfg["presets"] if (n in ARCHIVE) == self.arch_var.get()]; self.preset_cb.configure(values=names)
         if names and self.preset_cb.get() not in names:
             self.preset_cb.set(names[0])
         self._preset_info()
@@ -1324,7 +1560,7 @@ class App:
                     continue
                 self.be.terminal(ln, allow); K.wait_ms(delay)
             self.term_out("=== koniec presetu ===")
-        self._run(job, self.term_out)
+        self._run(job, self.term_out, name="preset z Terminala")
 
     def edit_presets(self):
         w = tk.Toplevel(self.root); w.title("Presety (JSON)"); w.configure(bg=BG); w.geometry("680x560")
@@ -1337,7 +1573,8 @@ class App:
                 p = json.loads(t.get("1.0", "end"))
                 assert isinstance(p, dict) and all(isinstance(v, list) for v in p.values())
             except Exception as ex:
-                messagebox.showerror("JSON", f"Błędny format:\n{ex}", parent=w); return
+                messagebox.showerror("Presety", "Nie zapisano: w tekście jest błąd składni" + (f" w linii {ex.lineno}" if isinstance(ex, json.JSONDecodeError) else "")
+                                     + ".\n\nPopraw ją (przecinki, cudzysłowy) albo kliknij Przywróć domyślne.", parent=w); return
             self.cfg["presets"] = p; self.save_cfg(); self._refresh_presets(); w.destroy()
         def restore():
             t.delete("1.0", "end"); t.insert("1.0", json.dumps(DEFAULT_PRESETS, indent=2, ensure_ascii=False))
@@ -1350,14 +1587,14 @@ class App:
         return parse_pids(self.fast_var.get()) or [0x0C, 0x0B, 0x06, 0x07]
 
     def t_scan(self):
-        self._run(lambda: E.scan_all(self.be, self.test_out, self.stop_evt.is_set), self.test_out)
+        self._run(lambda: E.scan_all(self.be, self.test_out, self.stop_evt.is_set), self.test_out, name="odczyt obsługiwanych danych")
 
     def t_dtc(self):
-        self._run(lambda: E.read_dtc(self.be, self.test_out), self.test_out)
+        self._run(lambda: E.read_dtc(self.be, self.test_out), self.test_out, name="odczyt kodów błędów")
 
     def t_clear(self):
         if self.be and self._confirm_clear():
-            self._run(lambda: E.clear_dtc(self.be, self.test_out), self.test_out)
+            self._run(lambda: E.clear_dtc(self.be, self.test_out), self.test_out, name="kasowanie kodów")
 
     def t_bench_elm(self):
         if not self._need("ELM"):
@@ -1370,18 +1607,18 @@ class App:
                 with open(p, "w", encoding="utf-8") as fh:
                     fh.write("\n".join(R["recommendations"]))
                 self.test_out(f"Rekomendacje zapisane: {p}")
-        self._run(job, self.test_out)
+        self._run(job, self.test_out, name="benchmark ELM")
 
     def t_probe21(self):
         if self._need("ELM"):
-            self._run(lambda: E.probe_mode21(self.be, self.test_out, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: E.probe_mode21(self.be, self.test_out, self.stop_evt.is_set), self.test_out, name="test trybów 21 / 22")
 
     # ---------------------------------------------------------------- nowe testy
     def _guided(self, fn):
         if not self.be:
-            messagebox.showinfo("Połączenie", "Najpierw kliknij Połącz (ELM327 albo KKL)."); return
+            messagebox.showinfo("Brak połączenia", self.NOT_CONN); return
         ask = lambda msg, optional=False, idle=None: self._ask_worker(msg, optional, idle, title="Test prowadzony")
-        self._run(lambda: fn(ask), self.test_out)
+        self._run(lambda: fn(ask), self.test_out, name="test prowadzony")
 
     def _tps_cal_job(self, be, out, stop):
         """Kalibracja przy zgaszonym silniku: odczyt referencyjny MAP (cisnienie atmosferyczne sesji), potem przepustnica.
@@ -1398,11 +1635,11 @@ class App:
 
     def t_tps_cal(self):
         if not self.be:
-            messagebox.showinfo("Połączenie", "Najpierw kliknij Połącz (ELM327 albo KKL)."); return
+            messagebox.showinfo("Brak połączenia", self.NOT_CONN); return
         if not messagebox.askokcancel("Kalibracja: MAP i przepustnica", "Zapłon ON, silnik ZGASZONY.\n\nNajpierw odczyt referencyjny MAP (nic nie rób, ok. 2 s).\nPotem program poprosi:\n"
                                       "1) wciśnij pedał gazu do podłogi i trzymaj,\n2) puść pedał.\n\nPolecenia pojawią się w polu Wyniki i na dole okna."):
             return
-        self._run(lambda: self._tps_cal_job(self.be, self.test_out, self.stop_evt.is_set), self.test_out)
+        self._run(lambda: self._tps_cal_job(self.be, self.test_out, self.stop_evt.is_set), self.test_out, name="kalibracja MAP i przepustnicy")
 
     def t_eld(self):
         self._guided(lambda ask: E.eld_test(self.be, self.test_out, ask, self.stop_evt.is_set, LOG_DIR, T.ALT_HI_ABOVE, T.ALT_LO_BELOW))
@@ -1419,11 +1656,11 @@ class App:
                                         "Tak = zawsze przywróć poprzednią wartość\nNie = zostaw nową, jeśli 0 błędów i odstęp ≥ 5 ms\nAnuluj = nie testuj")
         if ans is None:
             return
-        self._run(lambda: E.pp14_test(self.be, self.test_out, self.stop_evt.is_set, keep=not ans), self.test_out)
+        self._run(lambda: E.pp14_test(self.be, self.test_out, self.stop_evt.is_set, keep=not ans), self.test_out, name="test PP 14")
 
     def t_elm_diag(self):
         if self._need("ELM"):
-            self._run(lambda: E.elm_diag(self.be, self.test_out, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: E.elm_diag(self.be, self.test_out, self.stop_evt.is_set), self.test_out, name="diagnoza ELM")
 
     def _sniff_port(self):
         """Port KKL do podsluchu: z Ustawien albo pytanie (podpowiedz: wykryty CH340 / FTDI)."""
@@ -1448,7 +1685,7 @@ class App:
                 self.test_out(f"  zapis podsłuchu: {path}")
             finally:
                 ser.close()
-        self._run(job, self.test_out)
+        self._run(job, self.test_out, name="diagnoza ELM z podsłuchem")
 
     def t_sniff(self):
         if not self._need("KKL") or not self.be:
@@ -1471,7 +1708,7 @@ class App:
             if sn.err:
                 self.test_out(f"! podsłuch: {sn.err}")
             self.test_out(f"  zapis: {path}")
-        self._run(job, self.test_out)
+        self._run(job, self.test_out, name="podsłuch K-line")
 
     def _ecu_detected(self, v):
         """Wynik rozpoznania ECU -> konfiguracja (dziala, gdy w Ustawieniach jest 'auto')."""
@@ -1484,7 +1721,7 @@ class App:
 
     def t_ecuid(self):
         if self._need_honda():
-            self._run(lambda: self._ecu_probe(self.be, self.test_out), self.test_out)
+            self._run(lambda: self._ecu_probe(self.be, self.test_out), self.test_out, name="rozpoznanie ECU")
 
     def _af_variants(self, be, out):
         R = K.honda_af_variants(be.link, out, self.stop_evt.is_set)
@@ -1495,18 +1732,18 @@ class App:
 
     def t_af(self):
         if self._need_honda():
-            self._run(lambda: self._af_variants(self.be, self.test_out), self.test_out)
+            self._run(lambda: self._af_variants(self.be, self.test_out), self.test_out, name="warianty ramki AF")
 
     def t_honda_elm(self):
         if self._need("ELM"):
-            self._run(lambda: E.honda_via_elm(self.be, self.test_out, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: E.honda_via_elm(self.be, self.test_out, self.stop_evt.is_set), self.test_out, name="Honda przez ELM")
 
     # ================================================================ osiagi: hamownia drogowa i przyspieszenie
     def t_perf(self, mode):
         if not self.be:
-            messagebox.showinfo("Połączenie", "Najpierw kliknij Połącz (ELM327 albo KKL)."); return
-        if self.worker and self.worker.is_alive():
-            self.status.configure(text="trwa inne zadanie - kliknij Stop"); return
+            messagebox.showinfo("Brak połączenia", self.NOT_CONN); return
+        if self._busy():
+            return
         self._perf_window(mode, live=True)
         sim = self.sim_var.get()
         def job():
@@ -1523,7 +1760,7 @@ class App:
                 self._perf_save(mode, runs, path)
             else:
                 self.test_out("  brak zaliczonego przejazdu")
-        if not self._run(job, self.test_out):
+        if not self._run(job, self.test_out, name="hamownia drogowa" if mode == "dyno" else "pomiar przyspieszenia"):
             self.perf_win.destroy()
 
     def _perf_save(self, mode, runs, path):
@@ -1629,7 +1866,7 @@ class App:
         if not self._need("KKL"):
             return
         if not self.be:
-            messagebox.showinfo("Połączenie", "Najpierw połącz kabel KKL."); return
+            messagebox.showinfo("Brak połączenia", "Ta funkcja działa tylko z kablem KKL.\n\nWybierz Kabel KKL u góry okna i kliknij Połącz."); return
         port = int(float(self.cfg.get("bridge_port", 35000)))
         if not messagebox.askokcancel("Most Wi-Fi → Car Scanner", "Program udaje adapter ELM327 Wi-Fi, a dane czyta z ECU protokołem Hondy (KKL).\n\n"
                                       "1. Telefon i komputer w jednej sieci Wi-Fi (np. hotspot).\n2. Car Scanner: adapter Wi-Fi, adres i port z okna Wyniki.\n"
@@ -1644,19 +1881,19 @@ class App:
                 for n, rq, fm, u in E.BRIDGE_SENSORS:
                     out(f"    {n:22s} {rq}   {fm}   {u}")
             br.run(self.stop_evt.is_set, ready); out("  most zatrzymany")
-        self._run(job, self.test_out)
+        self._run(job, self.test_out, name="most Wi-Fi")
 
     def t_echo(self):
         if self._need("KKL"):
-            self._run(lambda: K.test_echo(self.be.link, self.test_out), self.test_out)
+            self._run(lambda: K.test_echo(self.be.link, self.test_out), self.test_out, name="test kabla")
 
     def t_iso(self):
         if self._need("KKL"):
-            self._run(lambda: K.test_iso(self.be.link, self.test_out, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: K.test_iso(self.be.link, self.test_out, self.stop_evt.is_set), self.test_out, name="test ISO 9141-2")
 
     def t_bench_kkl(self):
         if self._need("KKL"):
-            self._run(lambda: E.bench_kkl(self.be, self.test_out, 10, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: E.bench_kkl(self.be, self.test_out, 10, self.stop_evt.is_set), self.test_out, name="benchmark KKL")
 
     def t_honda_trip(self):
         """5.11: test do auta - czy Trasa na KKL moze isc protokolem Hondy (stabilnosc sesji, odczyty/s)."""
@@ -1667,31 +1904,31 @@ class App:
         except ValueError:
             mins = 10.0
         self.cfg["honda_trip_min"] = mins; self.save_cfg()
-        self._run(lambda: T.honda_trip_test(self.be.link, self.test_out, self.stop_evt.is_set, mins, LOG_DIR), self.test_out)
+        self._run(lambda: T.honda_trip_test(self.be.link, self.test_out, self.stop_evt.is_set, mins, LOG_DIR), self.test_out, name="trasa protokołem Hondy (test)")
 
     def t_p3(self):
         """5.11: test do auta - KKL OBD2 z koncem ramki po dlugosci i P3 55 / 40 / 25 ms (ustawienia wracaja)."""
         if self._need("KKL"):
-            self._run(lambda: K.p3_test(self.be.link, self.test_out, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: K.p3_test(self.be.link, self.test_out, self.stop_evt.is_set), self.test_out, name="test P3")
 
     def t_init_scan(self):
         if self._need("KKL"):
-            self._run(lambda: K.init_addr_scan(self.be.link, self.test_out, K.INIT_ADDRS, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: K.init_addr_scan(self.be.link, self.test_out, K.INIT_ADDRS, self.stop_evt.is_set), self.test_out, name="skan adresów inicjalizacji")
 
     # ---------------------------------------------------------------- protokol Hondy (KKL)
     def _need_honda(self):
         if self.be and self.be.kind != "KKL":
-            messagebox.showinfo("Protokół Hondy", "Ten test wymaga kabla KKL.\n"
-                                "Dla ELM: 'Honda przez ELM: wszystkie warianty'."); return False
+            messagebox.showinfo("Inny adapter", "Protokół Hondy działa tylko przez kabel KKL.\n\n"
+                                "Kliknij Rozłącz, wybierz Kabel KKL i kliknij Połącz."); return False
         return True
 
     def t_honda_auto(self):
         if self._need_honda():
-            self._run(lambda: K.probe_honda(self.be.link, self.test_out, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: K.probe_honda(self.be.link, self.test_out, self.stop_evt.is_set), self.test_out, name="wejście w tryb Hondy")
 
     def t_honda_entry(self):
         if self._need_honda():
-            self._run(lambda: K.honda_entry_analysis(self.be.link, self.test_out, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: K.honda_entry_analysis(self.be.link, self.test_out, self.stop_evt.is_set), self.test_out, name="analiza wejścia Hondy")
 
     def _mem_csv(self):
         return os.path.join(LOG_DIR, f"honda_pamiec_{datetime.datetime.now():%Y%m%d}.csv")
@@ -1713,12 +1950,12 @@ class App:
             if sn:
                 self.mem_last = sn
             self.be.link.close()
-        self._run(job, self.test_out)
+        self._run(job, self.test_out, name="skan pamięci")
 
     def t_snap(self, which):
         if not self._need_honda() or not self.be:
             if not self.be:
-                messagebox.showinfo("Połączenie", "Najpierw kliknij Połącz.")
+                messagebox.showinfo("Brak połączenia", self.NOT_CONN)
             return
         desc = simpledialog.askstring(f"Zrzut {which}", f"Opis stanu dla zrzutu {which} (np. 'A/C wyłączone', "
                                       "'hamulec wciśnięty', 'światła ON'):", parent=self.root)
@@ -1733,11 +1970,11 @@ class App:
                 self.snaps[which] = (desc, sn)
                 self.test_out(f"  zapisano zrzut {which}: {len(sn[-1][1])} bajtów. "
                               + ("Teraz zmień stan i zrób Zrzut B." if which == "A" else "Teraz: Różnice A → B."))
-        self._run(job, self.test_out)
+        self._run(job, self.test_out, name="zrzut pamięci")
 
     def t_diff(self):
         if not ("A" in self.snaps and "B" in self.snaps):
-            messagebox.showinfo("Różnice", "Najpierw zrób Zrzut A i Zrzut B."); return
+            messagebox.showinfo("Różnice", "Do porównania potrzebne są dwa zrzuty.\n\nZrób Zrzut A, zmień jedną rzecz (np. włącz światła) i zrób Zrzut B."); return
         (da, a), (db, b) = self.snaps["A"], self.snaps["B"]
         K.honda_diff(a, b, self.test_out, f"A ({da})", f"B ({db})")
 
@@ -1748,11 +1985,11 @@ class App:
                 if R.get("safe_pause") is not None:
                     self.test_out(f"  Sugestia do Ustawień: Przerwa Hondy = {R['safe_pause']} ms, "
                                   f"Bloki Live = {R.get('blocks', K.HONDA_DEFAULT_BLOCKS)} (nie zmieniam samodzielnie).")
-            self._run(job, self.test_out)
+            self._run(job, self.test_out, name="benchmark Hondy")
 
     def t_honda_vs(self):
         if self._need_honda():
-            self._run(lambda: K.honda_vs_obd(self.be.link, self.test_out, 6, self.stop_evt.is_set), self.test_out)
+            self._run(lambda: K.honda_vs_obd(self.be.link, self.test_out, 6, self.stop_evt.is_set), self.test_out, name="Honda vs OBD2")
 
     # ---------------------------------------------------------------- mapa adresow A/B
     def _ask_worker(self, msg, optional=False, idle=None, title="Mapa adresów - krok"):
@@ -1790,7 +2027,7 @@ class App:
             with open(rp, "w", encoding="utf-8") as fh:
                 fh.write(f"Honda D16Y7 tester {APP_VER} - mapa adresow A/B\n" + "\n".join(buf) + "\n")
             out(f"Raport: {rp}")
-        self._run(job, self.test_out)
+        self._run(job, self.test_out, name="mapa adresów")
 
     def t_map_file(self):
         p = filedialog.askopenfilename(initialdir=LOG_DIR, filetypes=[("honda_mapa_*.csv", "honda_mapa_*.csv"), ("CSV", "*.csv")])
@@ -1799,7 +2036,7 @@ class App:
         try:
             rec, pairs = K.load_map_csv(p)
         except Exception as ex:
-            messagebox.showerror("Mapa", str(ex)); return
+            self._plain(ex, "analiza mapy"); messagebox.showerror("Mapa adresów", "Tego pliku nie da się odczytać jako mapy adresów.\n\nWybierz plik honda_mapa_….csv z folderu logs."); return
         self.test_out(f"=== Analiza mapy z pliku {os.path.basename(p)} ===")
         for ln in K.analyze_map_test(rec, pairs):
             self.test_out(ln)
@@ -1810,8 +2047,8 @@ class App:
         try:
             hp = self._honda_params()
         except Exception as ex:
-            messagebox.showerror("Parametry", str(ex)); return
-        self._run(lambda: K.test_honda(self.be.link, self.test_out, *hp, self.stop_evt.is_set), self.test_out)
+            self._plain(ex, "parametry odczytu"); messagebox.showerror("Parametry odczytu", "Parametry odczytu ręcznego są niepoprawne, więc nic nie wysłano.\n\nPopraw adresy i długość w oknie Pojedyncze testy albo wpisz: długość 10, adresy 00,10,20."); return
+        self._run(lambda: K.test_honda(self.be.link, self.test_out, *hp, self.stop_evt.is_set), self.test_out, name="odczyt ręczny Hondy")
 
     # ================================================================ pelny test, O2, paczka logow
     def _honda_params(self):
@@ -1836,9 +2073,9 @@ class App:
 
     def t_full(self):
         if not self.be:
-            messagebox.showinfo("Połączenie", "Najpierw kliknij Połącz.\n\nTesty dobierają się do adaptera (ELM albo KKL)."); return
-        if self.worker and self.worker.is_alive():
-            self.status.configure(text="trwa inne zadanie - kliknij Stop"); return
+            messagebox.showinfo("Brak połączenia", self.NOT_CONN + "\n\nTesty dobiorą się do adaptera same."); return
+        if self._busy():
+            return
         ans = messagebox.askyesnocancel("Wszystkie testy", "Czy silnik PRACUJE?\n\nTak = silnik pracuje (dojdzie test sondy O2)\n"
                                         "Nie = tylko zapłon ON\nAnuluj = przerwij\n\nTest trwa kilka minut. Nie kasuje błędów.")
         if ans is None:
@@ -1952,11 +2189,11 @@ class App:
                          f"czas testu: {time.time() - t0:.0f} s\n\n" + "\n".join(lines) + "\n")
             out(f"Raport zapisany: {p}")
             out("Teraz: 'Spakuj logi' i prześlij ZIP (albo pliki z folderu logs).")
-        self._run(job, out)
+        self._run(job, out, name="wszystkie testy")
 
     def t_o2(self):
         s = self._o2_seconds()
-        self._run(lambda: E.o2_test(self.be, self.test_out, s, 0x14, LOG_DIR, self.stop_evt.is_set), self.test_out)
+        self._run(lambda: E.o2_test(self.be, self.test_out, s, 0x14, LOG_DIR, self.stop_evt.is_set), self.test_out, name="test sondy O2")
 
     def pack_logs(self):
         """5.11: pakowanie w osobnym watku - okno nie stoi przy duzych logach."""
@@ -1966,7 +2203,7 @@ class App:
             except (OSError, ValueError):
                 self._ignored("flush logu")
         if getattr(self, "_packing", False):
-            self.status.configure(text="pakowanie już trwa…"); return
+            self.status.configure(text="Trwa: pakowanie logów. Poczekaj na koniec."); return
         self._packing = True; self.status.configure(text="pakuję logi…")
         db = self._db_text()
 
@@ -1974,7 +2211,7 @@ class App:
             try:
                 self._pack_job(db)
             except Exception:
-                self.test_out("! Spakuj logi:\n" + traceback.format_exc())
+                self.test_out("! Nie spakowano logów. " + self._plain(sys.exc_info()[1], "Spakuj logi"))
             finally:
                 self._packing = False; self.q.put(("status", "gotowy"))
         threading.Thread(target=job, daemon=True, name="pakowanie").start()
@@ -2073,7 +2310,7 @@ class App:
     def t_sens_read(self, loop):
         xs = self._sens_sel()
         if not xs:
-            messagebox.showinfo("Czujniki", "Zaznacz czujniki na liście (Ctrl+klik = kilka)."); return
+            messagebox.showinfo("Czujniki", "Nie wybrano czujnika.\n\nZaznacz go na liście (Ctrl+klik wybiera kilka) i kliknij ponownie."); return
         def job():
             n = 0; t0 = time.perf_counter()
             while not self.stop_evt.is_set():
@@ -2089,14 +2326,14 @@ class App:
                 if not loop:
                     break
             self.sens_out(f"odczytano {n} w {time.perf_counter() - t0:.1f} s")
-        self._run(job, self.sens_out)
+        self._run(job, self.sens_out, name="odczyt czujników")
 
     def t_sens_sup(self):
         def job():
             sup = {p for p in E.scan_all(self.be, self.sens_out, self.stop_evt.is_set)}
             if sup:
                 self.sens_sup = sup; self.q.put(("senscat", None))
-        self._run(job, self.sens_out)
+        self._run(job, self.sens_out, name="wykrywanie czujników")
 
     def sens_to_live(self):
         """Zaznaczone 1-3 czujniki -> tryb szybki w Live."""
@@ -2106,7 +2343,7 @@ class App:
             if a in inv:
                 pick.append(inv[a])
         if not pick:
-            messagebox.showinfo("Do Live", "Zaznacz 1–3 czujniki " + ("z grupy 'Z ECU (OBD2)'." if kind == "ELM" else "z grupy 'Honda (KKL)'.")); return
+            messagebox.showinfo("Do Live", "Wybranych czujników nie da się pokazać w Live. Zaznacz 1–3 czujniki " + ("z grupy 'Z ECU (OBD2)'." if kind == "ELM" else "z grupy 'Honda (KKL)'.")); return
         self.live_mode_var.set("fast3"); self._live_mode_refresh()
         for i, c in enumerate(self.fast3):
             c.set(pick[i] if i < len(pick) else "—")
@@ -2118,11 +2355,11 @@ class App:
     def _sens_save(self):
         s = self._sens_cur()
         if not s["name"] or not K.parse_hex(s["req"]):
-            messagebox.showwarning("Czujnik", "Podaj Name i Command w hex (np. 010C)."); return
+            messagebox.showwarning("Czujnik własny", "Nie zapisano: brakuje nazwy albo komendy.\n\nWypełnij pola Name i Command tak jak w Car Scannerze."); return
         try:
             E.eval_formula(s["formula"], bytes(8))
         except Exception as ex:
-            messagebox.showerror("Formuła", str(ex)); return
+            self._plain(ex, "formuła czujnika"); messagebox.showerror("Czujnik własny", "Nie zapisano: formuła ma błąd.\n\nUżyj liter A–D, liczb i działań, np. (A*256+B)/4."); return
         self.cfg["sensors"] = [x for x in self.cfg["sensors"] if x["name"] != s["name"]] + [s]
         self.save_cfg(); self._sens_refresh(s["name"])
 
@@ -2133,7 +2370,7 @@ class App:
     def t_sensor(self, n):
         s = self._sens_cur()
         self._run(lambda: E.sensor_test(self.be, self.sens_out, s["name"] or "czujnik", s["header"], s["req"],
-                                        s["formula"], s["unit"], n, self.stop_evt.is_set), self.sens_out)
+                                        s["formula"], s["unit"], n, self.stop_evt.is_set), self.sens_out, name="test czujnika")
 
     def _sensors_all(self, be, out, stop):
         out(f"=== Czujniki z listy ({len(self.cfg['sensors'])}) ===")
@@ -2224,6 +2461,9 @@ class App:
         """named: wszystkie wartosci (kafelki); new: tylko swiezo odczytane (punkty wykresu), domyslnie wszystkie."""
         with self.live_lock:
             self.live_vals = dict(named); self.live_hist.append((el, dict(new if new is not None else named)))
+            now = time.monotonic()
+            for n in (new if new is not None else named):
+                self.live_rate.setdefault(n, deque(maxlen=8)).append(now)
             for n, v in (new if new is not None else named).items():
                 lo, hi = self.live_minmax.get(n, (v, v)); self.live_minmax[n] = (min(lo, v), max(hi, v))
             if stats:
@@ -2233,14 +2473,16 @@ class App:
         """Zrodlo = podlaczony adapter (KKL -> protokol Hondy, ELM -> OBD2)."""
         self.cfg["csv"] = self.csv_var.get(); self.cfg["live_mode"] = self.live_mode_var.get()
         if not self.be:
-            messagebox.showinfo("Połączenie", "Najpierw kliknij Połącz (ELM327 albo KKL)."); return
-        if self.worker and self.worker.is_alive():
-            self.status.configure(text="trwa inne zadanie - kliknij Stop"); return
-        if self.live_mode_var.get() == "fast3":
+            messagebox.showinfo("Brak połączenia", self.NOT_CONN); return
+        if self._busy():
+            return
+        m = self.live_mode_var.get()
+        if m == "fast3":
             return self._live_fast()
-        if self.be.kind == "KKL":
-            return self._live_honda()
-        return self._live_obd()
+        p = T.all_profiles(self.cfg).get(self.cfg.get("live_profile")) if m == "profile" else None
+        if p and self._prof_applied != (self.cfg["live_profile"], self.be.kind) and any(c.get() not in ("—", *(self._sig_tile(s, self.be.kind) for s in p["main"] + p["side"]), "TFT", "IDC", *POWER_TILES) for c in self.chart_cbs):
+            self._prof_apply()                             # zapisane serie wykresu nie pasuja do profilu albo adaptera
+        return self._live_honda(p) if self.be.kind == "KKL" else self._live_obd(p)
 
     @staticmethod
     def _honda_plan(addrs):
@@ -2255,11 +2497,13 @@ class App:
         kind = self.be.kind; allv = self._live_names(kind); names = list(dict.fromkeys(c.get() for c in self.fast3 if c.get() in allv))
         self.cfg["live3_" + kind] = [c.get() for c in self.fast3]; self.save_cfg()
         if not names:
-            messagebox.showwarning("Live", "Wybierz co najmniej jedną wartość."); return
+            messagebox.showwarning("Live", "Nie wybrano żadnej wartości.\n\nWybierz 1–3 wartości z list obok profilu i kliknij Start."); return
         self._live_reset(names)
         for c, n in zip(self.chart_cbs, names + ["—"] * 4):
             c.set(n)
         use_csv = self.csv_var.get()
+        n_q = len(names) if kind == "ELM" else len(self._honda_plan({allv[n]: K.HONDA_SENSORS[allv[n]][2] for n in names}))
+        self._live_begin({n: n_q * (T.T_ELM if kind == "ELM" else (T.HONDA_MS + self._pause_ms()) / 1000) for n in names})
         def job():
             w = None; t0 = time.perf_counter(); named = {}; cnt = {n: 0 for n in names}; fails = 0; tw = deque(maxlen=40)
             if use_csv:
@@ -2316,33 +2560,48 @@ class App:
                         self.be.link.close()
                     except Exception:
                         self._ignored("Live szybki: zamykanie sesji")
-                self.test_out("Live zatrzymany. " + self.live_stats)
-        self._run(job, self.test_out)
+                self.live_on = False; self.test_out("Live zatrzymany. " + self.live_stats)
+        self._run(job, self.test_out, name="Live")
 
-    def _live_honda(self):
-        """Live w protokole Hondy (KKL). Wszystkie parametry w 1-3 zapytaniach blokowych."""
-        try:
-            blocks = K.parse_blocks(self.cfg.get("honda_blocks"))
-        except ValueError as ex:
-            messagebox.showerror("Bloki Hondy", str(ex)); return
+    def _live_honda(self, prof=None):
+        """Live w protokole Hondy (KKL). 5.14: bloki z profilu; bez profilu - bloki z Ustawien."""
         raw_addrs = [int(x, 16) for x in str(self.cfg.get("honda_raw", "")).replace(" ", "").split(",") if x]
-        try:                                              # wolne bloki (petla, obciazenie, B1S2, cel jalowego) - 1 na 4 cykle
-            slow = K.parse_blocks(self.cfg.get("honda_slow_blocks")) if str(self.cfg.get("honda_slow_blocks", "")).strip() else []
-        except ValueError as ex:
-            messagebox.showerror("Wolne bloki Hondy", str(ex)); return
-        covered = {a + i for a, n in blocks + slow for i in range(n)}
-        avail = {nm for a, (nm, _, n, _, _) in K.HONDA_SENSORS.items() if all(a + i in covered for i in range(n))}
-        calc = {"TFT": {"STFT", "LTFT"}, "IDC": {"Wtrysk", "RPM"}}
-        names = [n for n in HONDA_TILES if n in avail or (n in calc and calc[n] <= avail)]
+        if prof:
+            sm, ss = T.profile_signals(prof, "HONDA"); blocks, slow = T.honda_split(sm, ss); slow_every = 1
+            names = [n for n in dict.fromkeys(self._sig_tile(s, "KKL") for s in sm + ss)]
+            avail = set(names); fc = {self._sig_tile(s, "KKL"): x for s, x in T.forecast(prof, "HONDA", self._pause_ms()).items()}
+        else:
+            slow_every = 4                                 # wolne bloki (petla, obciazenie, B1S2, cel jalowego) - 1 na 4 cykle
+            try:
+                blocks = K.parse_blocks(self.cfg.get("honda_blocks"))
+            except ValueError as ex:
+                self._plain(ex, "bloki Hondy"); messagebox.showerror("Live", "Lista bloków Hondy w Ustawieniach jest niepoprawna.\n\nWybierz profil (np. Jazda) albo popraw pole „Bloki Live”."); return
+            try:
+                slow = K.parse_blocks(self.cfg.get("honda_slow_blocks")) if str(self.cfg.get("honda_slow_blocks", "")).strip() else []
+            except ValueError as ex:
+                self._plain(ex, "wolne bloki Hondy"); messagebox.showerror("Live", "Lista wolnych bloków Hondy w Ustawieniach jest niepoprawna.\n\nWybierz profil (np. Jazda) albo popraw pole „Bloki co 4. cykl”."); return
+            covered = {a + i for a, n in blocks + slow for i in range(n)}
+            avail = {nm for a, (nm, _, n, _, _) in K.HONDA_SENSORS.items() if all(a + i in covered for i in range(n))}
+            names = [n for n in HONDA_TILES if n in avail]
+            tb = (T.HONDA_MS + self._pause_ms()) / 1000; cyc_s = (len(blocks) + (0.25 if slow else 0)) * tb; fa = {a + i for a, n in blocks for i in range(n)}
+            fc = {nm: cyc_s if a in fa else cyc_s * 4 * max(len(slow), 1) for a, (nm, *_ ) in K.HONDA_SENSORS.items()}
+        calc = {"TFT": ({"STFT", "LTFT"}, "STFT"), "IDC": ({"Wtrysk", "RPM"}, "RPM")}
+        for n, (need, by) in calc.items():
+            if need <= avail:
+                names.append(n); fc[n] = fc.get(by, 0.2)
         if {"RPM", "MAP"} <= avail:
-            names += list(POWER_TILES)
+            pw_t = [n for n in POWER_TILES if n != "L/100km" or "Speed" in avail]; names += pw_t; fc.update({n: max(fc.get("RPM", 0.2), fc.get("MAP", 0.2)) for n in pw_t})
         if not names:
-            messagebox.showwarning("Live Honda", "Bloki nie obejmują żadnego znanego parametru (np. 00:10)."); return
+            messagebox.showwarning("Live", "Z wybranych danych nie da się nic pokazać.\n\nWybierz inny profil, np. Jazda."); return
+        # gwarancje minimum: temperatura, napiecie, LTFT i flagi (MIL), gdy nie ma ich w profilu
+        cov = {a + i for a, n in blocks + slow for i in range(n)}
+        guard = [(q, iv) for q, iv in (((0x08, 8), 20.0), ((0x10, 1), 20.0), ((0x17, 1), 20.0), ((0x22, 1), 30.0)) if q[0] not in cov]
+        self._live_begin({n: fc.get(n, 1.0) for n in names})
         self._live_reset(names)
         use_csv = self.csv_var.get()
         def job():
             be = self.be; link = be.link; cyc = 0; t0 = time.perf_counter(); w = None; bad_cycles = 0; fails_enter = 0
-            req = deque(maxlen=60); first = True; mslow = {}; fl_prev = {}; fl_t = 0.0
+            req = deque(maxlen=60); first = True; mslow = {}; fl_prev = {}; fl_t = 0.0; nslow = 0; gt = {}; tile = set(names)
             if use_csv:
                 w = CS.CsvWriter(LOG_DIR); self.last_csv = w.path
                 self.test_out(f"Live Honda CSV (format Car Scanner, nazwy 'Honda: ...'): {w.path}")
@@ -2361,12 +2620,17 @@ class App:
                         if first:                         # pierwszy zapis = cala pamiec 00..FF
                             first = False
                             self._honda_full_read(link, w, raw_addrs)
-                        mem = {}; bad = 0
-                        if slow and cyc % 4 == 0:          # jeden wolny blok co 4 cykle
-                            a, n = slow[(cyc // 4) % len(slow)]
+                        mem = {}; bad = 0; extra = []; now = time.perf_counter()
+                        if slow and cyc % slow_every == 0:  # jeden wolny blok na cykl (profil) albo co 4 cykle
+                            extra.append(slow[nslow % len(slow)]); nslow += 1
+                        due = next((q for q, iv in guard if now - gt.get(q, -1e9) >= iv), None)
+                        if due:
+                            gt[due] = now; extra.append(due)
+                        fr_slow = set()
+                        for a, n in extra:
                             d, _ = link.honda_read(a, n)
                             if d is not None:
-                                mslow.update({a + i: b for i, b in enumerate(d)})
+                                mslow.update({a + i: b for i, b in enumerate(d)}); fr_slow |= {a + i for i in range(n)}
                         for a, n in blocks:
                             if self.stop_evt.is_set():
                                 break
@@ -2384,39 +2648,46 @@ class App:
                                 continue
                         else:
                             bad_cycles = 0
-                        fresh = set(mem); mem = {**mslow, **mem}
+                        fresh = set(mem) | fr_slow; mem = {**mslow, **mem}
                         vals = K.honda_values(mem); named = dict(vals); named.update(K.honda_calc(vals))
+                        new_n = {nm for a, (nm, *_ ) in K.HONDA_SENSORS.items() if a in fresh and nm in vals}      # 5.14: tylko odczyty z tego cyklu
+                        new_n |= {n for n, by in (("TFT", "STFT"), ("IDC", "RPM")) if n in named and by in new_n and (n == "TFT" or "Wtrysk" in new_n)}
                         ts = time.time()
-                        fl = K.honda_flags(mem)            # flagi - do CSV przy zmianie i co 5 s
+                        fl = K.honda_flags({a: mem[a] for a in fresh})     # flagi z tego cyklu - do CSV przy zmianie i co 5 s
+                        self._alm_put(rpm=named.get("RPM") if "RPM" in new_n else None, ect=named.get("ECT") if "ECT" in new_n else None,
+                                      volt=named.get("Bateria") if "Bateria" in new_n else None, tft=named.get("TFT") if "TFT" in new_n else None, mil=fl.get("mil"))
                         with self.live_lock:
-                            self.live_flags = fl
+                            if fl:
+                                self.live_flags = fl
                         if w:
                             every = time.perf_counter() - fl_t > 5
                             for k, v in fl.items():
                                 if every or fl_prev.get(k) != v:
                                     w.write(K.FLAG_PREFIX + k, v, "", ts)
-                            if every:
+                            if every and fl:
                                 fl_t = time.perf_counter()
-                        fl_prev = fl
-                        slow_names = {nm for a, (nm, _, n, _, _) in K.HONDA_SENSORS.items() if a not in fresh}
+                        fl_prev = fl or fl_prev
                         try:
                             pw = power_named(P.from_honda(named))
                         except Exception:
                             pw = {}
                         if w:
                             for k, v in named.items():
-                                if k in slow_names and cyc % 4:
-                                    continue               # wolne bloki tylko wtedy, gdy sa nowe
+                                if k not in new_n:
+                                    continue               # bez kopii starych wartosci (5.14: takze przy kilku wolnych blokach)
                                 nm, unit = CS.HONDA_CSV.get(k, (CS.HONDA_PREFIX + k, ""))
                                 w.write(nm, float(v), unit, ts)
                             for a in raw_addrs:
-                                if a in mem:
+                                if a in fresh and a in mem:
                                     w.write(f"Honda raw 0x{a:02X}", mem[a], "", ts)
                         cyc += 1; el = time.perf_counter() - t0
                         stats = (f"KKL Honda: cykl {el / cyc * 1000:.0f} ms ({cyc / el:.1f} Hz) · {len(blocks)} zapytań/cykl · "
                                  f"zapytanie śr. {sum(req) / max(len(req), 1) * 1000:.0f} ms · cykli {cyc}")
                         named.update(pw)
-                        self._live_publish(named, el, stats)
+                        if {"RPM", "MAP"} <= new_n:
+                            new_n |= set(pw)
+                        named = {k: v for k, v in named.items() if k in tile}
+                        self._live_publish(named, el, stats, {k: v for k, v in named.items() if k in new_n})
                     except OSError as ex:
                         self.test_out(f"! Live Honda: połączenie zerwane ({ex}) - łączę ponownie")
                         if not self._reconnect(self.test_out):
@@ -2430,8 +2701,8 @@ class App:
                     link.close()
                 except Exception:
                     self._ignored("Live Honda: zamykanie sesji")
-                self.test_out("Live zatrzymany. " + self.live_stats)
-        self._run(job, self.test_out)
+                self.live_on = False; self.test_out("Live zatrzymany. " + self.live_stats)
+        self._run(job, self.test_out, name="Live")
 
     HONDA_FLAG_ADDRS = (0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x18, 0x19, 0x27, 0x28, 0x29, 0x3C)
 
@@ -2462,22 +2733,45 @@ class App:
         self.test_out(f"  odczyt startowy Hondy: {len(mem)} bajtów 00..FF w {time.perf_counter() - t:.1f} s "
                       f"(bloki bez odpowiedzi: {nf}) → CSV + {os.path.basename(base)}_pamiec_start.txt")
 
-    def _live_obd(self):
-        fast = parse_pids(self.fast_var.get()); slow = parse_pids(self.slow_var.get())
-        self.cfg["b1s2"] = bool(self.b1s2_var.get())
-        if self.cfg["b1s2"]:                              # checkbox B1S2 dodaje 0115 do wolnych PID-ow
-            if 0x15 not in fast + slow:
-                slow = slow + [0x15]
+    VOLT_ID = -1                                   # pseudo-PID: napiecie z adaptera (ATRV)
+
+    def _live_obd(self, prof=None):
+        """Live OBD2 (ELM). 5.14: glowne w kazdym cyklu, towarzyszace po jednym na cykl; lista z profilu albo z "Zaawansowane"."""
+        self.cfg["b1s2"] = bool(self.b1s2_var.get()); V = self.VOLT_ID; seq = None; every = 1
+        idp = lambda s: V if s == "volt" else T.SIGNALS[s][1]
+        if prof:
+            sm, ss = T.profile_signals(prof, "ELM"); fast = [idp(s) for s in sm]; slow = [idp(s) for s in ss]
+            seq = [idp(s) for s in prof["seq"]] if prof.get("seq") else None
+            fc = {idp(s): x for s, x in T.forecast(prof, "ELM").items()}
         else:
-            fast = [p for p in fast if p != 0x15]; slow = [p for p in slow if p != 0x15]
-        try:
-            every = max(1, int(self.every_var.get()))
-        except ValueError:
-            every = 10
-        if not fast:
-            messagebox.showwarning("Live", "Podaj szybkie PID-y, np. 0C,0B,06,07"); return
-        self.cfg.update({"fast": self.fast_var.get(), "slow": self.slow_var.get(), "slow_every": every})
-        names = [K.pid_name(p) for p in fast + slow] + ["TFT", "IDC"] + list(POWER_TILES)
+            fast = parse_pids(self.fast_var.get()); slow = parse_pids(self.slow_var.get())
+            if self.cfg["b1s2"]:                          # checkbox B1S2 dodaje sonde do wolnych
+                if 0x15 not in fast + slow:
+                    slow = slow + [0x15]
+            else:
+                fast = [p for p in fast if p != 0x15]; slow = [p for p in slow if p != 0x15]
+            try:
+                every = max(1, int(self.every_var.get()))
+            except ValueError:
+                every = 10
+            if not fast:
+                messagebox.showwarning("Live", "Lista danych jest pusta.\n\nWybierz profil (np. Jazda) albo uzupełnij pole „szybkie PID”."); return
+            self.cfg.update({"fast": self.fast_var.get(), "slow": self.slow_var.get(), "slow_every": every})
+            m_ = (len(fast) + (1 / every if slow else 0)) * T.T_ELM; fc = {**{p: m_ for p in fast}, **{p: m_ * every * len(slow) for p in slow}}
+        pids = list(dict.fromkeys(fast + slow)); nm = lambda p: "Bateria" if p == V else K.pid_name(p)
+        targets = {nm(p): fc.get(p, 1.0) for p in pids}; calc = []
+        if {0x06, 0x07} <= set(pids):
+            calc.append("TFT"); targets["TFT"] = fc[0x06]
+        if {0x0B, 0x0C, 0x0F} <= set(pids):
+            calc.append("IDC"); targets["IDC"] = max(fc[0x0B], fc[0x0C])
+        if {0x0B, 0x0C} <= set(pids):
+            for n in POWER_TILES:
+                if n != "L/100km" or 0x0D in pids:
+                    calc.append(n); targets[n] = max(fc[0x0B], fc[0x0C])
+        names = [nm(p) for p in pids] + calc
+        lim = T.fresh_limits(prof, "ELM") if prof else dict(T.FRESH_MAX)
+        guard = [(p, iv) for p, iv in ((0x01, 60.0), (V, 20.0), (0x05, 20.0), (0x07, 30.0)) if p not in pids]      # gwarancje minimum i alarmy
+        self._live_begin(targets)
         self._live_reset(names)
         use_csv = self.csv_var.get()
         def job():
@@ -2490,50 +2784,71 @@ class App:
                 self.test_out("Live: odczyt startowy - wszystkie dane ECU (kilka sekund)…"); ts0 = time.perf_counter()
                 v0, sup, n0 = T.full_obd_read(be, w or _NullWriter(), self.test_out, stop=self.stop_evt.is_set)
                 for p, v in v0.items():
-                    if p not in (0x01, 0x03):
-                        vals[p] = v; tread[p] = time.perf_counter()
+                    if p == 0x01:
+                        continue
+                    vals[p] = v; tread[p] = time.perf_counter()
                 self.test_out(f"  odczyt startowy: {n0} PID-ów w {time.perf_counter() - ts0:.1f} s; ECU zgłasza: "
                               + " ".join(f"{p:02X}" for p in sorted(sup)))
             except K.Aborted:
                 raise
             except Exception as ex:
                 self.test_out(f"  (odczyt startowy pominięty: {type(ex).__name__}: {ex})")
+            gt = {}; tile = set(names)
             try:
                 while not self.stop_evt.is_set():
                     try:
-                        extra = []                      # wolne po jednym na cykl, bez zaciec co N cykli
+                        got = set(); extra = []         # wolne po jednym na cykl, bez zaciec co N cykli
                         if slow and cyc % every == 0:
                             extra = [slow[nslow % len(slow)]]; nslow += 1
-                        for p in fast + extra:
+                        todo = [seq[cyc % len(seq)]] if seq else fast + extra
+                        now = time.perf_counter(); due = next((p for p, iv in guard if now - gt.get(p, -1e9) >= iv), None)
+                        if due is not None:
+                            gt[due] = now; todo = todo + [due]
+                        for p in todo:
                             if self.stop_evt.is_set():
                                 break
+                            if p == V:
+                                v = E.atrv_volts(be.link.cmd("ATRV", 2.0)[0]) if be.kind == "ELM" else None
+                                if v is not None:
+                                    vals[V] = v; got.add(V); self._alm_put(volt=v)
+                                    if w:
+                                        w.write(CS.VOLT, v, "V")
+                                continue
                             t = time.perf_counter(); d = be.get_pid(p); times.setdefault(p, []).append(time.perf_counter() - t)
                             if d is None:
                                 fails += 1
                                 if fails >= 3:
                                     self.test_out("Live: 3 błędy z rzędu -> ponowna inicjalizacja"); be.reinit(); fails = 0
                                 continue
-                            fails = 0; v = K.pid_value(p, d)
-                            if v is not None:
-                                vals[p] = v; tread[p] = time.perf_counter()
+                            fails = 0
+                            if p == 0x01:                 # kontrolka i liczba kodow
+                                self._alm_put(mil=d[0] >> 7, dtc=d[0] & 0x7F)
                                 if w:
-                                    self._csv_write(w, p, d, v, self._fresh(vals, tread))
-                        self._flush_marks(w)
-                        if w and be.kind == "ELM" and cyc % 10 == 0:
-                            v = E.atrv_volts(be.link.cmd("ATRV")[0])
+                                    w.write(T.T_DTC[0], d[0] & 0x7F, ""); w.write(T.T_MIL[0], d[0] >> 7, "")
+                                continue
+                            v = float(d[0]) if p == 0x03 else K.pid_value(p, d)
                             if v is not None:
-                                w.write(CS.VOLT, v, "V")
-                        cyc += 1; named = {K.pid_name(p): v for p, v in vals.items()}; fr = self._fresh(vals, tread)
-                        named.update(K.calc_sensors(fr))   # 5.11: TFT / IDC / moc tylko ze swiezych skladnikow (jak Trasa)
+                                vals[p] = v; tread[p] = time.perf_counter(); got.add(p)
+                                if p == 0x03 and w:
+                                    w.write(T.FUELSYS[0], v, T.FUELSYS[1])
+                                elif w:
+                                    self._csv_write(w, p, d, v, self._fresh(vals, tread, lim))
+                        self._flush_marks(w)
+                        cyc += 1; named = {nm(p): v for p, v in vals.items()}; fr = self._fresh(vals, tread, lim)
+                        cv = K.calc_sensors(fr)           # 5.11: TFT / IDC / moc tylko ze swiezych skladnikow (jak Trasa)
                         try:
-                            named.update(power_named(P.from_obd(fr)))
+                            cv.update(power_named(P.from_obd(fr)))
                         except Exception:
                             self._ignored("Live: moc / spalanie")
+                        by = {"TFT": {0x06}, "IDC": {0x0C, 0x0B}}
+                        new = {nm(p) for p in got} | {n for n in cv if got & by.get(n, {0x0C, 0x0B})}
+                        named.update(cv); named = {n: v for n, v in named.items() if n in tile}
+                        self._alm_put(rpm=vals.get(0x0C) if 0x0C in got else None, ect=vals.get(0x05) if 0x05 in got else None, tft=cv.get("TFT") if 0x06 in got else None)
                         el = time.perf_counter() - t0
                         req = [sum(ts[-50:]) / len(ts[-50:]) * 1000 for ts in times.values() if ts]
                         stats = (f"{be.kind} OBD2: cykl {el / cyc * 1000:.0f} ms ({cyc / el:.1f} Hz) · "
                                  f"zapytanie śr. {sum(req) / len(req):.0f} ms · cykli {cyc}") if req else ""
-                        self._live_publish(named, el, stats)
+                        self._live_publish(named, el, stats, {n: v for n, v in named.items() if n in new})
                     except OSError as ex:              # zerwane polaczenie -> ponowne laczenie, CSV pisze dalej
                         self.test_out(f"! Live: połączenie zerwane ({ex}) - łączę ponownie")
                         if not self._reconnect(self.test_out):
@@ -2543,14 +2858,14 @@ class App:
                 self._flush_marks(w)
                 if w:
                     w.close(); self.test_out(f"Zapisano {w.rows} wierszy: {w.path}")
-                self.test_out("Live zatrzymany. " + self.live_stats)
-        self._run(job, self.test_out)
+                self.live_on = False; self.test_out("Live zatrzymany. " + self.live_stats)
+        self._run(job, self.test_out, name="Live")
 
     @staticmethod
-    def _fresh(vals, tread):
+    def _fresh(vals, tread, lim=None):
         """5.11: wartosci do wyliczen (TFT, IDC, moc) - bez skladnikow starszych niz T.FRESH_MAX (ta sama regula co w Trasie)."""
-        now = time.perf_counter()
-        return {p: x for p, x in vals.items() if p not in T.FRESH_MAX or now - tread.get(p, -1e9) <= T.FRESH_MAX[p]}
+        now = time.perf_counter(); lim = lim or T.FRESH_MAX
+        return {p: x for p, x in vals.items() if p not in lim or now - tread.get(p, -1e9) <= lim[p]}
 
     def _csv_write(self, w, p, d, v, vals):
         if p in CS.CS_NAMES:
@@ -2579,11 +2894,14 @@ class App:
         ttk.Button(row, text="Ostatnia trasa", command=lambda: self.trip_analyze_file(getattr(self, "trip_csv", None) or "")).pack(side="right", padx=4)
         row2 = ttk.Frame(f); row2.pack(fill="x", pady=(4, 0))
         ttk.Button(row2, text="🚗 Dojazd (auto start / koniec)", style="Accent.TButton", command=self.commute_start).pack(side="left")
-        ttk.Button(row2, text="Dojazd i priorytety…", command=self.commute_settings).pack(side="left", padx=4)
-        self.prio_lbl = ttk.Label(row2, text="", style="Muted.TLabel"); self.prio_lbl.pack(side="left", padx=6)
+        ttk.Label(row2, text="Profil").pack(side="left", padx=(10, 4))
+        self.trip_prof_cb = ttk.Combobox(row2, width=20, state="readonly"); self.trip_prof_cb.pack(side="left")
+        self.trip_prof_cb.bind("<<ComboboxSelected>>", lambda e: self._trip_prof_pick())
+        ttk.Button(row2, text="Ustawienia dojazdu…", command=self.commute_settings).pack(side="left", padx=6)
         ttk.Button(row2, text="Dodaj CSV do historii…", command=self.hist_add_file).pack(side="right")
         ttk.Button(row2, text="Historia dojazdów", command=self.hist_show).pack(side="right", padx=4)
-        self._prio_label()
+        self.trip_prof_lbl = ttk.Label(f, text="", style="Muted.TLabel"); self.trip_prof_lbl._wrap = True; self.trip_prof_lbl.pack(anchor="w", pady=(4, 0))
+        self._profiles_refresh()
         self.trip_banner = tk.Label(f, text="  GOTOWY", bg="#3a3d44", fg=FG, font=("Segoe UI Semibold", 17), anchor="w", padx=10, pady=6)
         self.trip_banner.pack(fill="x", pady=(8, 4)); self.trip_tiles = {}
         def tiles(items, size, pady):
@@ -2622,9 +2940,9 @@ class App:
 
     def trip_start(self):
         if not self.be:
-            messagebox.showinfo("Połączenie", "Najpierw kliknij Połącz (ELM327 albo KKL)."); return
-        if self.worker and self.worker.is_alive():
-            self.status.configure(text="trwa inne zadanie - kliknij Stop"); return
+            messagebox.showinfo("Brak połączenia", self.NOT_CONN); return
+        if self._busy():
+            return
         for w in self.trip_tree.get_children():
             self.trip_tree.delete(w)
         with self.live_lock:
@@ -2650,7 +2968,7 @@ class App:
                 self._trip_job(hs, reconnect)
             finally:
                 self._keep_awake(False)
-        self._run(job, self.trip_out)
+        self._run(job, self.trip_out, name="nagrywanie trasy")
 
     def _keep_awake(self, on):
         """Windows nie usypia komputera ani ekranu, dopoki trwa trasa (dziala dla watku trasy)."""
@@ -2671,16 +2989,14 @@ class App:
 
     def _trip_job(self, hs, reconnect, commute=False):
         if True:
-            prio = [int(x, 16) for x in self.cfg.get("trip_prio", []) if str(x).strip()]
+            pname = self.cfg.get("trip_profile", "Jazda"); prof = T.all_profiles(self.cfg).get(pname)     # brak = harmonogram automatyczny
             self.trip = T.TripLogger(self.be, self.trip_out, LOG_DIR, self.stop_evt.is_set, self._flush_marks, reconnect,
                                      b1s2=self.cfg.get("b1s2", False), tps_cal=lambda r: self.q.put(("tpscal", r)),
-                                     map_cal=lambda r: self.q.put(("mapref", r)), prio=prio,
-                                     prio_mul=self.cfg.get("trip_prio_mul", 0.5),
+                                     map_cal=lambda r: self.q.put(("mapref", r)), profile=prof,
                                      auto_end_s=(60.0 * float(self.cfg.get("commute_end_min", 3))) if commute else None,
                                      session_ref=self._session_ref())
             self.trip.honda_every = hs
-            if prio:
-                self.trip_out("  Priorytet (odstęp ×" + f"{self.trip.prio_mul:g}" + "): " + ", ".join(T.SCHED[p][0] for p in prio if p in T.SCHED))
+            self.trip_out(f"  Profil: {pname}" + (f" · {T.forecast_text(prof, self.be.kind)}" if prof else " (odstępy zależne od temperatury i trybu jazdy)"))
             try:
                 self.trip.run()
             finally:                                      # raport takze po Stop w trakcie czekania
@@ -2699,13 +3015,15 @@ class App:
                 self.q.put(("status", "tworzę wykresy…")); self._make_charts(log, path, self._log)
                 self.q.put(("status", f"zapisano: {LOG_DIR}"))
         except Exception:
-            self.trip_out("! raport po trasie:\n" + traceback.format_exc())
+            self.trip_out("! Trasa jest zapisana, ale raport się nie udał. " + self._plain(sys.exc_info()[1], "raport po trasie") + " Raport można powtórzyć: „Raport z CSV…”.")
 
     def _trip_report(self, path, charts=True):
         try:
-            log = CS.read_log(path); lines = T.analyze_trip(log)
+            log = CS.open_log(path); lines = T.analyze_trip(log)
+        except ValueError as ex:
+            self.trip_out(f"! Nie ma raportu. {ex}"); return None
         except Exception as ex:
-            self.trip_out(f"! analiza trasy: {ex}"); return None
+            self.trip_out("! Nie ma raportu. " + self._plain(ex, "raport trasy")); return None
         self.trip_out(""); self.trip_out(f"=== RAPORT · {os.path.splitext(os.path.basename(path))[0]} ===")
         for ln in lines:
             self.trip_out(ln)
@@ -2718,24 +3036,22 @@ class App:
         return log
 
     # ================================================================ 5.10: Dojazd, priorytety, historia
-    def _prio_label(self):
-        pr = [T.SCHED[int(p, 16)][0] for p in self.cfg.get("trip_prio", []) if int(p, 16) in T.SCHED]
-        self.prio_lbl.configure(text=(f"priorytet ×{float(self.cfg.get('trip_prio_mul', 0.5)):g}: " + ", ".join(pr)) if pr
-                                else "priorytety: brak (harmonogram domyślny)")
+    def _trip_prof_label(self):
+        p = T.all_profiles(self.cfg).get(self.cfg.get("trip_profile")); kind = self._test_kind()
+        self.trip_prof_lbl.configure(text=(f"Przewidywane odstępy: {T.forecast_text(p, kind)}. Zawsze: temperatura co 20 s, LTFT co 30 s, kody co 5 min"
+                                           + (", napięcie co 20 s." if kind == "ELM" else ".")) if p else "Odstępy zmieniają się z temperaturą silnika i trybem jazdy (jak do wersji 5.13).")
+
+    def _trip_prof_pick(self):
+        self.cfg["trip_profile"] = self.trip_prof_cb.get(); self.save_cfg(); self._trip_prof_label()
+        if self.worker and self.worker.is_alive():
+            self.status.configure(text="Nowy profil zadziała od następnego startu Trasy.")
 
     def commute_settings(self):
-        """Okno: PID-y do priorytetu (odstep x mnoznik), koniec Dojazdu po zgaszeniu, podzial praca/dom."""
-        win = tk.Toplevel(self.root); win.title("Dojazd i priorytety odczytu"); win.configure(bg=BG); win.transient(self.root)
+        """Okno: koniec Dojazdu po zgaszeniu, podzial praca/dom. Co i jak czesto czytac ustala profil."""
+        win = tk.Toplevel(self.root); win.title("Ustawienia dojazdu"); win.configure(bg=BG); win.transient(self.root)
         fr = ttk.Frame(win, padding=12); fr.pack(fill="both", expand=True)
-        ttk.Label(fr, text="Zaznacz, co czytać częściej (Trasa i Dojazd). Bez zaznaczeń = harmonogram domyślny.",
-                  style="Muted.TLabel").grid(row=0, column=0, columnspan=4, sticky="w")
-        cur = {int(p, 16) for p in self.cfg.get("trip_prio", [])}; vars_ = {}
-        for i, (pid, (name, iv)) in enumerate(T.SCHED.items()):
-            v = tk.BooleanVar(value=pid in cur); vars_[pid] = v
-            ttk.Checkbutton(fr, text=f"{name} (01{pid:02X}) · {iv[2]:g} s", variable=v).grid(row=1 + i // 2, column=i % 2 * 2, columnspan=2, sticky="w", padx=(0, 18), pady=1)
-        r0 = 2 + (len(T.SCHED) + 1) // 2
-        fields = (("trip_prio_mul", "mnożnik odstępu dla zaznaczonych (0.2–1)", 0.5),
-                  ("commute_end_min", "Dojazd: koniec po zgaszeniu silnika [min]", 3),
+        r0 = 0
+        fields = (("commute_end_min", "Dojazd: koniec po zgaszeniu silnika [min]", 3),
                   ("commute_nostart_min", "Dojazd: koniec, gdy silnik nie ruszył [min]", 20),
                   ("commute_split_h", "start przed godziną = „praca”, później „dom”", 12),
                   ("commute_cmp_n", "porównanie z ostatnimi N przejazdami", 5))
@@ -2747,18 +3063,16 @@ class App:
         msg = ttk.Label(fr, text="", foreground=RED); msg.grid(row=r0 + len(fields), column=0, columnspan=4, sticky="w")
         def save():
             try:
-                mul = float(ents["trip_prio_mul"][0].get().replace(",", "."))
                 endm = float(ents["commute_end_min"][0].get().replace(",", "."))
                 nost = float(ents["commute_nostart_min"][0].get().replace(",", "."))
                 sh = int(float(ents["commute_split_h"][0].get().replace(",", ".")))
                 nn = int(float(ents["commute_cmp_n"][0].get().replace(",", ".")))
             except ValueError:
-                msg.configure(text="Wpisz liczby."); return
-            if not (0.2 <= mul <= 1.0 and 1 <= endm <= 30 and 2 <= nost <= 240 and 0 <= sh <= 24 and 1 <= nn <= 50):
-                msg.configure(text="Zakresy: mnożnik 0.2–1, koniec 1–30 min, bez rozruchu 2–240 min, godzina 0–24, N 1–50."); return
-            self.cfg.update({"trip_prio": [f"{p:02X}" for p, v in vars_.items() if v.get()], "trip_prio_mul": mul,
-                             "commute_end_min": endm, "commute_nostart_min": nost, "commute_split_h": sh, "commute_cmp_n": nn})
-            self.save_cfg(); T.configure(self.cfg); self._prio_label(); win.destroy()
+                msg.configure(text="Nie zapisano: w każdym polu wpisz liczbę."); return
+            if not (1 <= endm <= 30 and 2 <= nost <= 240 and 0 <= sh <= 24 and 1 <= nn <= 50):
+                msg.configure(text="Zakresy: koniec 1–30 min, bez rozruchu 2–240 min, godzina 0–24, N 1–50."); return
+            self.cfg.update({"commute_end_min": endm, "commute_nostart_min": nost, "commute_split_h": sh, "commute_cmp_n": nn})
+            self.save_cfg(); T.configure(self.cfg); win.destroy()
         b = ttk.Frame(fr); b.grid(row=r0 + len(fields) + 1, column=0, columnspan=4, sticky="e", pady=(8, 0))
         ttk.Button(b, text="Zapisz", style="Accent.TButton", command=save).pack(side="right")
         ttk.Button(b, text="Anuluj", command=win.destroy).pack(side="right", padx=6)
@@ -2766,15 +3080,15 @@ class App:
     def commute_start(self):
         """Dojazd: laczy sie sam (port / MAC z ostatniego polaczenia), czeka na ECU, nagrywa trase i konczy ja
         po zgaszeniu silnika. Raport, historia i porownanie powstaja same."""
-        if self.worker and self.worker.is_alive():
-            self.status.configure(text="trwa inne zadanie - kliknij Stop"); return
+        if self._busy():
+            return
         if self.be:
             conn = self.conn
         else:
             kind = self.kind_var.get(); sim = self.sim_var.get(); mac = B.norm_mac(self.mac_var.get().strip()) if kind == "ELM" else ""
             port = (self.port_cb.get().split() or [""])[0]
             if not sim and not port and not mac:
-                messagebox.showwarning("Dojazd", "Wybierz port albo MAC adaptera (raz) – potem Dojazd łączy się sam."); return
+                messagebox.showwarning("Dojazd", "Program nie wie, z którym adapterem się łączyć.\n\nWybierz raz port albo adapter ze Skanuj BT. Potem Dojazd łączy się sam."); return
             conn = (kind, port, mac, sim)
         try:
             hs = max(0.0, float(self.trip_honda_var.get().replace(",", ".") or 0)); hs = 10.0 if 0 < hs < 10 else hs
@@ -2803,11 +3117,11 @@ class App:
                                 be.close(); raise OSError(f"brak odpowiedzi na ATZ ({v})")
                             self.q.put(("conn_auto", (be, kind, port, mac, sim))); self.be = be; self.conn = conn
                             out(f"  połączono {kind} ({mac or port or 'symulator'}): {v}"); break
-                        except ImportError:
-                            out("! Brak pyserial. W konsoli: pip install pyserial"); return
+                        except ImportError as ex:
+                            out("! " + self._plain(ex, "Dojazd")); return
                         except Exception as ex:
                             if n == 1 or n % 10 == 0:
-                                out(f"  łączę z adapterem… ({type(ex).__name__}: {str(ex)[:80]}) – ponawiam co 6 s, Stop = przerwij")
+                                out("  łączę z adapterem, ponawiam co 6 s (Stop = przerwij). " + self._plain(ex, "Dojazd: łączenie"))
                             if self.stop_evt.wait(6):
                                 return
                 if stop():
@@ -2819,11 +3133,12 @@ class App:
             except K.Aborted:
                 out("--- przerwano (Stop) ---")
             except OSError as ex:
-                out(f"! Dojazd: połączenie zerwane przed startem trasy ({ex})")
+                out("! Dojazd przerwany przed startem trasy. " + self._plain(ex, "Dojazd"))
             except Exception:
-                out("! Dojazd:\n" + traceback.format_exc())
+                out("! Dojazd przerwany. " + self._plain(sys.exc_info()[1], "Dojazd"))
             finally:
                 self._keep_awake(False); self.q.put(("status", "gotowy"))
+        self.task = "Dojazd"
         self.worker = threading.Thread(target=job, daemon=True, name="dojazd"); self.worker.start()
         self.status.configure(text="Dojazd: łączę / czekam na ECU…")
 
@@ -2851,9 +3166,11 @@ class App:
         def job():
             for p in ps:
                 try:
-                    self._hist_from_log(CS.read_log(p), p)
+                    self._hist_from_log(CS.open_log(p), p)
+                except ValueError as ex:
+                    self.trip_out(f"! {os.path.basename(p)}: {ex}")
                 except Exception as ex:
-                    self.trip_out(f"! {os.path.basename(p)}: {type(ex).__name__}: {ex}")
+                    self.trip_out(f"! {os.path.basename(p)}: " + self._plain(ex, "historia"))
         threading.Thread(target=job, daemon=True, name="historia").start()
 
     def hist_show(self):
@@ -2885,17 +3202,15 @@ class App:
             if open_dir and ps:
                 self.q.put(("open", d))
             return ps
-        except ImportError as ex:
-            out(f"! {ex}")
         except Exception as ex:
-            out(f"! wykresy: {type(ex).__name__}: {ex}")
+            out("! Nie utworzono wykresów. " + self._plain(ex, "wykresy PNG"))
         return []
 
     def trip_analyze_file(self, path=None):
         p = path or filedialog.askopenfilename(initialdir=LOG_DIR, filetypes=[("Car Scanner CSV", "*.csv"), ("Wszystkie", "*.*")])
         if not p or not os.path.exists(p):
             if path == "":
-                messagebox.showinfo("Trasa", "Brak trasy w tej sesji – użyj 'Raport z CSV…'.")
+                messagebox.showinfo("Trasa", "Od uruchomienia programu nie nagrano trasy.\n\nKliknij „Raport z CSV…” i wybierz wcześniejszy plik.")
             return
         threading.Thread(target=lambda: self._trip_report(p, charts=False), daemon=True).start()
 
@@ -3002,18 +3317,18 @@ class App:
         if not p:
             return
         try:
-            log = CS.read_log(p)
-            if not log:
-                raise ValueError("brak wartości liczbowych w pliku")
+            log = CS.open_log(p)
+        except ValueError as ex:                          # czytelny powod (uklad poziomy, inny plik, pusty log)
+            self._log(f"! otwieranie logu {p}: {ex} / {ex.__cause__}", force=True); messagebox.showerror("Nie otwarto pliku", str(ex)); return
         except Exception as ex:
-            messagebox.showerror("Log", str(ex)); return
+            messagebox.showerror("Nie otwarto pliku", self._plain(ex, "otwieranie logu")); return
         added = CS.add_virtual(log)
         try:                                              # moc, moment, spalanie (szacunek)
             for n, d in P.series_from_log(log).items():
                 if n not in log:
                     log[n] = d; added.append(n)
         except Exception as ex:
-            self.status.configure(text=f"moc/spalanie: {ex}")
+            self._plain(ex, "moc i spalanie"); self.status.configure(text="Nie policzono mocy i spalania z tego logu. Pozostałe serie są poprawne.")
         self.log = log; self.log_t0, t1 = CS.span(log); self.log_path = p
         self.log_tree.delete(*self.log_tree.get_children())
         ecu_names = set(CS.N.values()) | set(CS.O2_STFT.values()) | {CS.VOLT}
@@ -3046,15 +3361,19 @@ class App:
               [CS.HONDA_CSV[k][0] for k in ("RPM", "TFT", "MAP", "ECT") if CS.HONDA_CSV[k][0] in log][:4]
         if pre:
             self.log_tree.selection_set(pre)
+        self.log_text.delete("1.0", "end")                # 5.14: tabela pokrycia i ostrzezenia od razu po otwarciu
+        for ln in CS.coverage_lines({n: d for n, d in log.items() if n not in added}):
+            self._append(self.log_text, ln)
+        self.log_text.see("1.0")
         self.log_plot()
 
     def log_dyno(self):
         """Krzywe mocy i momentu z rozpedzan z pelnym gazem znalezionych w otwartym logu."""
         if not self.log:
-            messagebox.showinfo("Hamownia", "Najpierw otwórz log CSV."); return
+            messagebox.showinfo("Hamownia", "Nie otwarto logu.\n\nKliknij „Otwórz CSV…” albo „Ostatni”."); return
         runs = P.pulls_from_log(self.log)
         if not runs:
-            messagebox.showinfo("Hamownia", "W logu nie ma rozpędzania z pełnym gazem na jednym biegu (min. 900 rpm)."); return
+            messagebox.showinfo("Hamownia z logu", "Nie ma przejazdu do obliczenia mocy.\n\n" + P.dyno_reason(self.log)); return
         for i, d in enumerate(runs, 1):
             d["nr"] = i
         runs.sort(key=lambda d: d["pts"][-1][0] - d["pts"][0][0])
@@ -3068,7 +3387,7 @@ class App:
     def log_charts(self):
         """Wykresy PNG z otwartego logu (w tle), potem otwiera folder."""
         if not self.log:
-            messagebox.showinfo("Wykresy", "Najpierw otwórz log CSV."); return
+            messagebox.showinfo("Wykresy", "Nie otwarto logu.\n\nKliknij „Otwórz CSV…” albo „Ostatni”."); return
         path = self.log_path; log = {k: v for k, v in self.log.items()}
         self.log_text.delete("1.0", "end")
         out = lambda s: self.q.put(("logtxt", s))
@@ -3083,7 +3402,7 @@ class App:
         if p:
             self.log_open(p)
         else:
-            messagebox.showinfo("Log", "Brak plików CSV w folderze logs/.")
+            messagebox.showinfo("Logi", "W folderze logs nie ma jeszcze nagrań.\n\nNagraj Trasę lub Live albo użyj „Otwórz CSV…” dla pliku z Car Scannera.")
 
     def log_analyze(self):
         if not self.log:
@@ -3236,21 +3555,25 @@ class App:
 
     def _color(self, n, v):
         if n == "TFT":
-            return GREEN if abs(v) <= 10 else (YELLOW if abs(v) <= 20 else RED)
+            return GREEN if abs(v) <= 10 else (YELLOW if abs(v) <= float(self.cfg.get("al_tft", 20)) else RED)
+        if n == "Bateria" and "volt" in self._alm_on:
+            return RED
         if n == "ECT":
-            return RED if v > 105 else (GREEN if v >= 80 else YELLOW)
+            return RED if v > float(self.cfg.get("al_ect", 100)) else (GREEN if v >= 80 else YELLOW)
         if n == "IDC":
             return RED if v > 85 else (YELLOW if v > 75 else GREEN)
         return ACC
 
     def _update_live(self):
         with self.live_lock:
+            rate = {n: (list(q)[0], list(q)[-1], len(q)) for n, q in self.live_rate.items()}
             vals = dict(self.live_vals); stats = self.live_stats; mm = dict(self.live_minmax); fl = dict(getattr(self, "live_flags", {}))
         if fl or self.flags_lbl.cget("text"):
             nm = {k: d for k, d, *_ in K.HONDA_FLAGS}; on = [nm[k] for k, v in fl.items() if v]
             txt = "Włączone: " + (" · ".join(on) or "–") if fl else ""
             if txt != self.flags_lbl.cget("text"):
                 self.flags_lbl.configure(text=txt)
+        self._update_alarms(); now = time.monotonic()
         cur = {c.get(): SER[i] for i, c in enumerate(self.chart_cbs)}
         tc = self._tile_cache                               # 5.11: widzety zmieniane tylko, gdy zmienil sie tekst / kolor
         for n, (stripe, lab, mml) in self.tiles.items():
@@ -3260,12 +3583,18 @@ class App:
             v = vals.get(n)
             if v is None:
                 continue
-            col = self._color(n, v)
-            txt = (f"{v:.2f}" if n.startswith("O2") else (f"{v:.1f}" if abs(v) < 1000 else f"{v:.0f}"), col if col != ACC else FG)
+            col = self._color(n, v); a, b, cnt = rate.get(n, (now, now, 0))
+            stale = self.live_on and now - b > max(3 * self.live_target.get(n, 1.0), 1.0)      # 5.14: starsza niz 3 docelowe odstepy = szara
+            if stale:
+                col = "#5d626b"
+            s_ = LOOP_TXT.get(int(v), f"{v:.0f}") if n in ("FuelSys", "Petla") else f"{v:.2f}" if n.startswith("O2") else (f"{v:.1f}" if abs(v) < 1000 else f"{v:.0f}")
+            txt = (s_, col if col != ACC else FG)
             if tc.get((n, "v")) != txt:
                 lab.configure(text=txt[0], fg=txt[1]); tc[(n, "v")] = txt
             if n in mm:
-                mt = f"{mm[n][0]:.1f} … {mm[n][1]:.1f}"
+                mt = "" if n in ("FuelSys", "Petla") else f"{mm[n][0]:.1f} … {mm[n][1]:.1f}"
+                if cnt > 1:                                 # rzeczywisty odstep z ostatnich odczytow
+                    iv = (b - a) / (cnt - 1); mt += (" · " if mt else "") + "co " + (f"{iv:.2f}" if iv < 1 else f"{iv:.1f}").replace(".", ",") + " s"
                 if tc.get((n, "m")) != mt:
                     mml.configure(text=mt); tc[(n, "m")] = mt
         if stats:
@@ -3396,7 +3725,7 @@ class App:
         if getattr(self, "_bt_busy", False):
             return
         if probe and self.be and self.be.kind == "ELM" and not messagebox.askyesno(
-                "Skan BT", "ELM jest połączony - port w użyciu nie odpowie w skanie.\nKontynuować?"):
+                "Skan BT", "Adapter ELM jest teraz połączony, więc skan go nie sprawdzi.\n\nKontynuować mimo to? (Aby go sprawdzić, najpierw kliknij Rozłącz.)"):
             return
         self._bt_busy = True; self._bt_stop.clear()
         out = lambda s: self.q.put(("bt", s))
@@ -3405,7 +3734,7 @@ class App:
             try:
                 rows = B.scan(out, self._bt_stop.is_set, probe_all=probe, baud=baud)
             except Exception as ex:
-                out(f"! skan: {type(ex).__name__}: {ex}"); rows = []
+                out("! Skan przerwany. " + self._plain(ex, "skan Bluetooth")); rows = []
             self.q.put(("btscan", rows))
         threading.Thread(target=job, daemon=True).start()
 
@@ -3439,11 +3768,11 @@ class App:
         r = self._bt_rows[int(sel[0])]
         if how == "mac":
             if not r["mac"]:
-                messagebox.showinfo("Skan BT", "To urządzenie nie ma MAC na liście.", parent=self.bt_win); return
+                messagebox.showinfo("Skan BT", "To urządzenie nie podało adresu Bluetooth. Użyj przycisku z portem albo wybierz inne.", parent=self.bt_win); return
             self.mac_var.set(r["mac"]); txt = f"MAC {r['mac']} (RFCOMM) - kliknij Połącz"
         else:
             if not r["port"]:
-                messagebox.showinfo("Skan BT", "Brak portu COM - użyj MAC albo sparuj adapter w Windows.", parent=self.bt_win); return
+                messagebox.showinfo("Skan BT", "To urządzenie nie ma portu. Użyj przycisku z adresem MAC albo sparuj adapter w Windows.", parent=self.bt_win); return
             self.mac_var.set("")
             vals = list(self.port_cb.cget("values") or [])
             pick = next((v for v in vals if v.split()[0] == r["port"]), None)
@@ -3466,7 +3795,7 @@ class App:
                 if x and not 0 <= int(x, 16) <= 0xFF:
                     raise ValueError
         except ValueError as ex:
-            messagebox.showerror("Ustawienia", f"Wartości są niepoprawne. {ex}"); return
+            self._plain(ex, "zapis ustawień"); messagebox.showerror("Ustawienia", "Nie zapisano: w sekcji ELM327, Kabel KKL albo Protokół Hondy jest niepoprawna wartość.\n\nWpisz liczby całkowite, a bloki i bajty Hondy w takiej postaci jak dotąd."); return
         err = self._save_variants()
         if err:
             messagebox.showerror("Ustawienia", err); return
@@ -3480,26 +3809,27 @@ class App:
         self.cfg["init_method"] = self.init_var.get()
         try:                                              # szacunek mocy / spalania
             for k, lo_, hi_ in (("inj_ccmin", 50, 2000), ("fuel_corr", 0.5, 1.5), ("ve_scale", 0.5, 1.5), ("car_mass", 700, 2500), ("car_cda", 0.3, 1.5),
-                                ("drive_loss", 0, 30), ("bridge_port", 1024, 65535), ("tps_min", 0, 40), ("tps_max", 40, 100), ("map_ref", 60, 110)):
+                                ("drive_loss", 0, 30), ("bridge_port", 1024, 65535), ("tps_min", 0, 40), ("tps_max", 40, 100), ("map_ref", 60, 110),
+                                ("al_ect", 80, 130), ("al_volt", 11, 14.5), ("al_tft", 5, 50)):
                 x = min(max(float(self.set_vars[k].get().replace(",", ".")), lo_), hi_)
                 self.cfg[k] = int(round(x)) if k in INT_KEYS else x
                 self.set_vars[k].set(f"{self.cfg[k]:g}")
             for k in ("p4_ms", "gap_ms", "preset_delay_ms", "elm_baud", "honda_pause_ms", "kkl_p3_ms", "sim_engine_off_s"):
                 self.set_vars[k].set(str(self.cfg[k]))
         except ValueError:
-            messagebox.showerror("Ustawienia", "Silnik / auto / port mostu: wpisz liczby (np. 190, 1.0, 1150)."); return
+            messagebox.showerror("Ustawienia", "Nie zapisano: w sekcji Silnik, Auto, Kalibracja albo Alarmy jest tekst zamiast liczby.\n\nWpisz liczby, np. 190, 1,0 i 1150."); return
         if self.cfg["tps_max"] - self.cfg["tps_min"] < 30:
             messagebox.showerror("Ustawienia", "Przepustnica: pełna musi być co najmniej 30 % wyżej niż zamknięta (np. 11 i 93)."); return
         ty = self.set_vars["tyre"].get().strip().upper().replace(" ", "")
         if not P.tyre_circ(ty):
             messagebox.showerror("Ustawienia", "Opony: wpisz rozmiar jak 185/60R14."); return
-        self.cfg["tyre"] = ty; self.set_vars["tyre"].set(ty)
+        self.cfg["al_sound"] = bool(self.al_snd.get()); self.cfg["tyre"] = ty; self.set_vars["tyre"].set(ty)
         self._configure_all(); self.ecu_det_lbl.configure(text=self._ecu_det_txt())
         if self.be and self.be.kind == "KKL":
             self.be.link.cfg.update(self._link_cfg())
         if self.be and self.be.kind == "ELM":
             self.be.cfg.update(self._elm_cfg()); self.be.link.rc = 1 if self.cfg["elm_rc"] else None
-        self.save_cfg(); self.status.configure(text="ustawienia zapisane (komendy po init ELM - po ponownym połączeniu)")
+        self.save_cfg(); self.status.configure(text="Ustawienia zapisane. Komendy startowe ELM zadziałają po ponownym połączeniu.")
 
     def save_cfg(self):
         """5.11: zapis atomowy - plik tymczasowy, potem podmiana. Przerwany zapis nie psuje ustawien."""
@@ -3511,7 +3841,7 @@ class App:
         except Exception as ex:
             self._log(f"! nie zapisano konfiguracji: {type(ex).__name__}: {ex}", force=True)
             try:
-                self.status.configure(text=f"nie zapisano konfiguracji: {ex}")
+                self.status.configure(text="Nie zapisano ustawień: plik jest zablokowany albo folder jest tylko do odczytu. Przenieś program np. do Dokumentów.")
             except tk.TclError:
                 pass
 

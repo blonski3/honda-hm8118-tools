@@ -1,4 +1,4 @@
-# Honda EJ6 tester 5.13
+# Honda EJ6 tester 5.14
 
 Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. Tylko odczyt; kody kasuje się osobnym przyciskiem po potwierdzeniu.
 
@@ -17,11 +17,22 @@ Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. T
 ## Karty
 - **Terminal** – presety do dalszych badań i ręczne komendy. Opis i lista komend pod wyborem presetu. `WAIT 6000` = pauza.
 - **Testy** – „Wszystkie testy → raport” dobiera kroki do adaptera. Osobno: osiągi na drodze, testy na postoju, testy do auta (KKL), protokół Hondy.
-- **Live** – kafelki i do 4 wykresów (osobno, razem, X–Y). Klik w kafelek dodaje go do wykresu. **Szybki: tylko 1–3 dane** czyta wyłącznie wybrane wartości.
-- **Trasa** – nagrywanie jazdy i raport. Znacznik: spacja albo M. Start przy zgaszonym silniku = najpierw odczyt referencyjny MAP (ok. 2 s, nic nie rób) i kalibracja przepustnicy (niebieski pasek: „wciśnij pedał”, potem „puść pedał”; bez reakcji przez 20 s – pominięta).
+- **Live** – wybierz **Profil** (Jazda, Dolot, Mieszanka, …): ustawia dane, kafelki, wykres i okno czasu. Kafelek pokazuje rzeczywisty odstęp, a szarzeje, gdy odczyt jest stary. Alarmy: temperatura, napięcie, korekta paliwa, nowy kod, kontrolka silnika. „Własny profil…” zapisuje własny zestaw, „Ustaw to w Car Scannerze” podaje te same czujniki dla telefonu. „Szybki: 1–3 wartości” czyta wyłącznie wybrane dane.
+- **Trasa** – nagrywanie jazdy i raport. **Profil** ustala, co i jak często jest czytane. Znacznik: spacja albo M. Start przy zgaszonym silniku = najpierw odczyt referencyjny MAP (ok. 2 s, nic nie rób) i kalibracja przepustnicy (niebieski pasek: „wciśnij pedał”, potem „puść pedał”; bez reakcji przez 20 s – pominięta).
 - **Logi** – CSV z Car Scannera, Live i Trasy: wykresy z zakresami w tle, analiza, wykresy PNG, hamownia z logu, tabela do Excela.
 - **Czujniki** – lista jak w Car Scannerze: z ECU, wyliczane, Honda, własne i reszta standardu OBD2.
 - **Ustawienia** – adaptery, silnik, masa auta, rzeczy do potwierdzenia, baza danych auta i wzory.
+
+## Zmiany w 5.14
+- **Pokrycie danych:** po otwarciu logu karta Logi pokazuje, ile próbek ma każda seria, co ile sekund i od–do której minuty, oraz ostrzeżenia. „Koniec” jest podawany tylko, gdy odczyt sięga ostatnich 30 s logu; inaczej „ostatni odczyt 63 °C w 1,1 min”. Średnie z krótkich serii mają dopisany zakres.
+- **CSV w układzie poziomym** (Car Scanner CSV #2 i #3) jest rozpoznawany: program prosi o eksport jako CSV #1. `read_log` bez zmian.
+- **Hamownia z logu** podaje powód, gdy nie ma przejazdu (za rzadkie próbki, brak pełnego gazu, za mały wzrost obrotów).
+- **Komunikaty** mówią, co się stało i co zrobić. Szczegóły techniczne są w logu sesji. Pasek stanu podaje nazwę trwającego zadania.
+- **Karty** w kolejności: Trasa, Live, Logi, Testy, Czujniki, Ustawienia, Terminal. Zakończone testy Hondy przez ELM: Terminal → „Archiwum”.
+- **Profile odczytu** (Live, Trasa, Dojazd): 10 wbudowanych i własne. Główne dane są czytane w każdym cyklu, towarzyszące po jednej na cykl. Przewidywane odstępy widać przed startem. Zastępują mnożnik priorytetów z 5.10. Domyślny: „Jazda”; dawny harmonogram: „Automatyczny”. W Trasie zawsze: prędkość co 3 s, temperatura i napięcie co 20 s, LTFT co 30 s, kody co 5 min.
+- **TFT, IDC i moc w profilach:** składnik towarzyszący jest świeży przez 1,3 × swój odstęp (najwyżej 10 s), bo sztywne 3 s ukrywałoby te wartości.
+- **Live KKL:** CSV nie zawiera już powtórzonych wartości z wolnych bloków (przy kilku wolnych blokach zapisywał wszystkie, choć nowy był jeden).
+- **Alarmy w Live:** kolor i dźwięk, progi w Ustawieniach. Napięcie i korekta paliwa alarmują po 5 s.
 
 ## Zmiany w 5.13
 - Nazwa CSV zawiera wersję aplikacji, która nagrywała: `RRRR-MM-DD GG-MM-SS v5.13.csv` (także `_surowe.csv`, `_honda.csv`). Zawartość CSV bez zmian, Car Scanner i Logi czytają je jak dotąd; „Otwórz ostatni” rozpoznaje obie nazwy.
