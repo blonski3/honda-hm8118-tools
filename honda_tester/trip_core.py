@@ -47,10 +47,189 @@ FUELSYS = ("Fuel system 1 status", "code")
 FUELSYS2 = ("Fuel system 2 status", "code")
 EXTRA_IV = 60.0                            # PID-y spoza SCHED zgloszone przez ECU (np. 13, 1C) - wartosci stale
 EXTRA_IV_STATIC = {0x13: 300.0, 0x1C: 300.0}
-DTC_IV = 600.0                             # co 10 min odczyt 07 (oczekujace) i 03 (zapisane), nawet bez zmiany MIL
+DTC_IV = 300.0                             # 5.14: co 5 min (bylo 10) odczyt 07 (oczekujace) i 03 (zapisane), nawet bez zmiany MIL
 HONDA_BLOCKS = [(a, 0x10) for a in range(0x00, 0x60, 0x10)]
 HONDA_EXTRA = [(0x90, 0x10), (0xA0, 0x01)]    # 9A petla, 9C obciazenie, A0 B1S2 (do CSV; plik _honda.csv zostaje 00-5F)
 SLOW_DEADLINE = 10.0                       # PID z odstepem >= 10 s po terminie jest czytany przed szybkimi (koszt < 0.3 zapytania/s)
+
+# ====================================================================== 5.14: sygnaly, grupy i profile odczytu (Live i Trasa)
+# id: (etykieta, PID OBD2 albo None, nazwa w protokole Hondy albo None). "volt" = ATRV na ELM, bajt 0x17 Hondy na KKL.
+SIGNALS = {
+    "rpm": ("RPM", 0x0C, "RPM"), "spd": ("Prędkość", 0x0D, "Speed"), "map": ("MAP", 0x0B, "MAP"), "tps": ("TPS", 0x11, "TPS"),
+    "ect": ("ECT", 0x05, "ECT"), "iat": ("IAT", 0x0F, "IAT"), "stft": ("STFT", 0x06, "STFT"), "ltft": ("LTFT", 0x07, "LTFT"),
+    "loop": ("Pętla paliwa", 0x03, "Petla"), "o2a": ("O2 B1S1", 0x14, "O2"), "o2b": ("O2 B1S2", 0x15, "O2S2"),
+    "adv": ("Zapłon", 0x0E, "Zaplon"), "load": ("Obciążenie", 0x04, "Load"), "volt": ("Napięcie", None, "Bateria"),
+    "iacv": ("IACV (KKL)", None, "IACV"), "eld": ("ELD (KKL)", None, "ELD"), "altf": ("ALTF (KKL)", None, "ALTF"),
+}
+KKL_ONLY = ("iacv", "eld", "altf")
+# wybrany sygnal -> towarzysze (dolaczani automatycznie)
+COMPANIONS = {"map": ("iat", "rpm", "tps"), "stft": ("o2a", "loop", "ltft", "ect"), "o2b": ("o2a", "stft"), "adv": ("rpm", "map", "iat", "ect"),
+              "spd": ("rpm",), "ect": ("iat", "rpm")}
+# grupy do wielkosci liczonych: (glowne, towarzyszace)
+GROUPS = {"Spalanie": (("rpm", "map", "spd"), ("iat", "stft", "ltft", "loop")), "Moc i moment": (("rpm", "spd", "map"), ("tps", "iat"))}
+# nazwa: glowne, towarzyszace, do czego, serie wykresu, uklad, okno czasu, dodatki tylko dla protokolu Hondy
+PROFILES = {
+    "Jazda": dict(main=("rpm", "spd", "map", "tps"), side=("ect", "iat", "stft", "o2a", "ltft"), use="codzienna trasa",
+                  chart=("rpm", "spd", "map", "tps"), layout="osobno", win="2 min"),
+    "Dolot": dict(main=("map", "rpm", "tps"), side=("iat", "ect", "spd", "adv"), use="podciśnienie, nieszczelności, wykres MAP(RPM)",
+                  chart=("rpm", "map"), layout="X–Y", win="5 min"),
+    "Mieszanka": dict(main=("stft", "o2a", "rpm"), side=("ltft", "loop", "map", "ect"), use="filtr paliwa, korekty",
+                      chart=("stft", "ltft", "o2a", "rpm"), layout="osobno", win="2 min"),
+    "Sondy i katalizator": dict(main=("o2a", "o2b", "rpm"), side=("stft", "loop", "ect"), use="porównanie sond",
+                                chart=("o2a", "o2b", "rpm"), layout="osobno", win="1 min"),
+    "Bieg jałowy": dict(main=("rpm", "map", "adv"), side=("ect", "tps", "load", "volt"), use="falowanie obrotów",
+                        chart=("rpm", "map", "adv"), layout="osobno", win="1 min", honda=("iacv", "eld", "altf")),
+    "Zapłon i obciążenie": dict(main=("adv", "rpm", "map"), side=("tps", "load", "iat", "ect"), use="kąt zapłonu",
+                                chart=("adv", "map", "rpm"), layout="osobno", win="1 min"),
+    "Rozgrzewanie": dict(main=("ect", "rpm"), side=("iat", "stft", "loop", "spd"), use="termostat, czujniki",
+                         chart=("ect", "iat", "rpm"), layout="osobno", win="całość"),
+    "Elektryka": dict(main=("volt", "rpm"), side=("ect", "tps"), use="ładowanie",
+                      chart=("volt", "rpm"), layout="osobno", win="2 min", honda=("iacv", "eld", "altf")),
+    "Spalanie": dict(main=("rpm", "map", "spd"), side=("iat", "stft", "ltft", "loop"), use="L/100 km",
+                     chart=("spd", "map", "rpm"), layout="osobno", win="5 min"),
+    # RPM 9 z 12 odczytow, reszta po jednym - jak elm_core.PerfReader
+    "Moc": dict(main=("rpm", "spd", "map"), side=("tps",), use="hamownia (pełny gaz na jednym biegu)",
+                chart=("rpm", "spd", "map"), layout="osobno", win="30 s",
+                seq=("rpm", "rpm", "rpm", "spd", "rpm", "rpm", "rpm", "map", "rpm", "rpm", "rpm", "tps")),
+}
+PROF_AUTO = "Automatyczny"                 # harmonogram Trasy sprzed 5.14: zalezny od temperatury i trybu jazdy
+T_ELM, T_KKL, T_VOLT, HONDA_MS = 0.19, 0.118, 0.03, 26.0       # czas zapytania [s] (POMIAR 27-28.12); ATRV nie idzie do ECU; blok Hondy [ms]
+GUARD = {"ect": 20.0, "volt": 20.0, "ltft": 30.0}               # gwarancje minimum [s]; kody co DTC_IV
+TRIP_KEEP = {"rpm": 2.0, "spd": 3.0}       # Trasa: bez nich nie ma dystansu, trybu jazdy ani konca Dojazdu
+REST_IV = 60.0                             # Trasa: PID-y spoza profilu
+
+
+def clean_profile(p):
+    """Poprawny profil uzytkownika {'main': [...], 'side': [...]} albo None."""
+    if not isinstance(p, dict):
+        return None
+    main = [s for s in dict.fromkeys(p.get("main") or ()) if s in SIGNALS]
+    side = [s for s in dict.fromkeys(p.get("side") or ()) if s in SIGNALS and s not in main]
+    if not main:
+        return None
+    lay = p.get("layout") if p.get("layout") in ("osobno", "razem", "X–Y") else "osobno"
+    return dict(main=tuple(main), side=tuple(side), use=str(p.get("use") or "własny"), layout=lay, win=str(p.get("win") or "2 min"),
+                chart=tuple(s for s in (p.get("chart") or main) if s in main or s in side)[:4])
+
+
+def all_profiles(cfg):
+    """Profile wbudowane + wlasne (Ustawienia 'profiles')."""
+    out = dict(PROFILES)
+    for n, p in (cfg.get("profiles") or {}).items():
+        q = clean_profile(p)
+        if q and n not in PROFILES and n != PROF_AUTO:
+            out[str(n)] = q
+    return out
+
+
+def with_companions(main, side=()):
+    """Towarzysze sygnalow glownych dopisani do towarzyszacych."""
+    side = list(side)
+    for s in main:
+        side += [c for c in COMPANIONS.get(s, ()) if c not in main and c not in side]
+    return [s for s in side if s not in main]
+
+
+def honda_groups(sigs):
+    """Bloki protokolu Hondy (adres, ile) dla sygnalow: jeden na strone 16 B."""
+    pg = {}
+    for s in sigs:
+        nm = SIGNALS[s][2]
+        for a, v in K.HONDA_SENSORS.items():
+            if v[0] == nm:
+                lo, hi = pg.get(a & 0xF0, (a, a + v[2])); pg[a & 0xF0] = (min(lo, a), max(hi, a + v[2]))
+    return [(lo, hi - lo) for _, (lo, hi) in sorted(pg.items())]
+
+
+def profile_signals(p, mode):
+    """(glowne, towarzyszace) dla mode 'ELM' / 'KKL' (OBD2 przez KKL) / 'HONDA' (protokol Hondy)."""
+    side = list(p["side"])
+    if mode == "HONDA":
+        side += [s for s in p.get("honda", ()) if s not in side and s not in p["main"]]
+        return list(p["main"]), side
+    ok = lambda s: SIGNALS[s][1] is not None or (s == "volt" and mode == "ELM")
+    return [s for s in p["main"] if ok(s)], [s for s in side if ok(s)]
+
+
+def honda_split(main, side):
+    """Bloki co cykl i bloki czytane na zmiane. Sygnal towarzyszacy z tej samej strony dolacza do bloku glownego (nic nie kosztuje)."""
+    pages = {a & 0xF0 for a, _ in honda_groups(main)}
+    page = {s: honda_groups([s])[0][0] & 0xF0 for s in side if honda_groups([s])}
+    return honda_groups(list(main) + [s for s in side if page.get(s) in pages]), honda_groups([s for s in side if s in page and page[s] not in pages])
+
+
+def forecast(p, mode, pause_ms=20.0):
+    """Przewidywane odstepy [s] {sygnal: s}. Glowny = (liczba glownych + 1) x t, towarzyszacy = liczba towarzyszacych x glowny.
+    Protokol Hondy: liczone od blokow (26 ms + przerwa)."""
+    main, side = profile_signals(p, mode)
+    if mode == "HONDA":
+        fast, slow = honda_split(main, side); tb = (HONDA_MS + pause_ms) / 1000.0; cyc = (len(fast) + (1 if slow else 0)) * tb
+        pages = {a & 0xF0 for a, _ in fast}; out = {}
+        for s in main + side:
+            g = honda_groups([s])
+            if g:
+                out[s] = cyc if g[0][0] & 0xF0 in pages else cyc * len(slow)
+        return out
+    t = T_ELM if mode == "ELM" else T_KKL
+    if p.get("seq"):
+        q = [s for s in p["seq"] if s in main or s in side]; tot = len(q) * t
+        return {s: tot / q.count(s) for s in dict.fromkeys(q)}
+    m = (sum(1 for s in main if s != "volt") + (1 if side else 0)) * t + (T_VOLT if "volt" in main else 0.0)
+    return {**{s: m for s in main}, **{s: m * max(len(side), 1) for s in side}}
+
+
+def forecast_text(p, mode, pause_ms=20.0):
+    """Jedna linia: co i jak czesto bedzie czytane."""
+    f = forecast(p, mode, pause_ms); sec = lambda x: (f"{x:.2f}" if x < 1 else f"{x:.1f}").replace(".", ",") + " s"; grp = {}
+    for s, x in f.items():
+        grp.setdefault(sec(x), []).append(SIGNALS[s][0].replace(" (KKL)", ""))
+    return " · ".join(f"{', '.join(v)} co {k}" for k, v in grp.items())
+
+
+def trip_intervals(p, kind):
+    """Docelowe odstepy PID-ow w Trasie dla profilu: {pid: s}, odstep napiecia [s]. Gwarancje minimum zawsze dzialaja."""
+    f = forecast(p, kind); iv = {pid: REST_IV for pid in SCHED}
+    for s, x in f.items():
+        if SIGNALS[s][1] is not None:
+            iv[SIGNALS[s][1]] = x
+    for s, x in {**GUARD, **TRIP_KEEP}.items():
+        if SIGNALS[s][1] is not None:
+            iv[SIGNALS[s][1]] = min(iv[SIGNALS[s][1]], x)
+    iv[0x01] = DTC_IV
+    return iv, min(f.get("volt", GUARD["volt"]), GUARD["volt"])
+
+
+def fresh_limits(p, mode):
+    """Maks. wiek skladnika TFT / IDC / mocy dla profilu: jak FRESH_MAX, a dla sygnalow towarzyszacych 1,3 x ich odstep (najwyzej 10 s)."""
+    out = dict(FRESH_MAX); f = forecast(p, mode) if p else {}
+    for s, x in f.items():
+        pid = SIGNALS[s][1]
+        if pid in out:
+            out[pid] = max(out[pid], min(1.3 * x, 10.0))
+    return out
+
+
+ALARM_HOLD = 5.0                           # napiecie i TFT: przekroczenie musi trwac tyle sekund
+
+
+def alarms(v, cfg):
+    """5.14: przekroczone progi. v: {'rpm','ect','volt','tft','mil','dtc','dtc0'} - brak klucza = brak swiezego odczytu.
+    Zwraca [(klucz, tekst, czas trwania wymagany [s])]."""
+    out = []; g = lambda k, d: float(cfg.get(k, d)); n = lambda x: f"{x:.1f}".replace(".", ",")
+    run = (v.get("rpm") or 0) >= 400
+    if v.get("ect") is not None and v["ect"] > g("al_ect", 100):
+        out.append(("ect", f"Ciecz {v['ect']:.0f} °C – zatrzymaj się i sprawdź chłodzenie", 0.0))
+    if run and v.get("volt") is not None and v["volt"] < g("al_volt", 13.2):
+        out.append(("volt", f"Napięcie {n(v['volt'])} V przy pracującym silniku – słabe ładowanie", ALARM_HOLD))
+    if run and v.get("tft") is not None and abs(v["tft"]) > g("al_tft", 20):
+        out.append(("tft", f"Korekta paliwa {v['tft']:+.0f} % – mieszanka poza zakresem", ALARM_HOLD))
+    if v.get("mil"):
+        out.append(("mil", "Kontrolka silnika świeci – odczytaj kody w karcie Testy", 0.0))
+    if v.get("dtc") is not None and v.get("dtc0") is not None and v["dtc"] > v["dtc0"]:
+        out.append(("dtc", f"Nowy kod błędu (zapisane: {v['dtc']:.0f}) – odczytaj kody w karcie Testy", 0.0))
+    return out
+
+
 T_PEND = ("Trasa: oczekujace DTC (07)", "")  # 1 OL zimny, 2 CL, 4 OL obciazenie/hamowanie silnikiem, 8 OL blad, 16 CL blad O2
 T_PHASE = ("Trasa: faza silnika", "")
 T_BAND = ("Trasa: odcinek predkosci", "")
@@ -249,12 +428,13 @@ class TripLogger:
     """Petla odczytu trasy. Wywolywana w watku roboczym. GUI czyta stan przez snapshot()."""
 
     def __init__(self, be, out, csv_dir, stop, flush_marks=None, reconnect=None, b1s2=False, tps_cal=None, map_cal=None,
-                 prio=None, prio_mul=0.5, auto_end_s=None, session_ref=None):
+                 profile=None, auto_end_s=None, session_ref=None):
         # 5.12: session_ref = {"map": kPa, "volt": V, "age_s": s} z testu przed jazda (silnik zgaszony), gdy swiezy
         self.session_ref = session_ref or {}
         self.be = be; self.out = out; self.csv_dir = csv_dir; self.stop = stop; self.b1s2 = bool(b1s2)
-        # 5.10: priorytety (zaznaczone PID-y czytane czesciej: odstep x prio_mul) i automatyczny koniec (Dojazd)
-        self.prio = set(prio or ()); self.prio_mul = min(max(float(prio_mul or 0.5), 0.2), 1.0)
+        # 5.14: profil odczytu (slownik z PROFILES / wlasny) ustala docelowe odstepy; None = harmonogram automatyczny
+        self.profile = profile; self.prof_iv, self.volt_iv = trip_intervals(profile, be.kind) if profile else ({}, None)
+        self.fresh_max = fresh_limits(profile, be.kind); self.alt_cap = max(10.0, 1.5 * (self.volt_iv or 0))
         self.auto_end_s = auto_end_s; self.engine_seen = False; self.t_engine_off = None; self.auto_ended = False
         self.alt = None; self.alt_time = collections.Counter(); self.alt_t = None
         self.map_cal = map_cal; self.map_ref = None         # map_cal(kPa) - odczyt referencyjny MAP do Ustawien
@@ -278,12 +458,14 @@ class TripLogger:
 
     # ------------------------------------------------------------ harmonogram
     def iv(self, pid, now):
+        if self.profile:                                   # 5.14: odstepy z profilu, bez mnoznikow fazy i trybu jazdy
+            v = self.prof_iv.get(pid, self.sched[pid][1][0])
+            v = min(v, B1S2_FAST[0]) if pid == 0x15 and self.b1s2 else v
+            return v * 0.88 if v < 2.0 else v               # glowne: maly zapas na czekanie za innym zapytaniem
         ph = 0 if self.phase is None else self.phase
         v = self.sched[pid][1][ph]
         if pid in SCHED and self.mode is not None:
             v *= MODE_MUL[self.mode].get(pid, 1.0)
-        if pid in self.prio:
-            v *= self.prio_mul
         if now < self.boost_until:
             v = v * 0.5 if pid in FAST else (v * 2 if pid in SLOW else v)
         return v
@@ -386,7 +568,7 @@ class TripLogger:
             if pid in CS.O2_STFT and len(d) >= 2 and d[1] != 0xFF:
                 w.write(CS.O2_STFT[pid], (d[1] - 128) * 100 / 128, "%", ts)
         now = time.perf_counter()
-        fresh = {p: x for p, x in self.vals.items() if p not in FRESH_MAX or now - self.last_t.get(p, -1e9) <= FRESH_MAX[p]}
+        fresh = {p: x for p, x in self.vals.items() if p not in self.fresh_max or now - self.last_t.get(p, -1e9) <= self.fresh_max[p]}
         for name, val, unit in CS.derived_for(pid, fresh):   # brak swiezego skladnika = brak wpisu (bez kopii)
             w.write(name, float(val), unit, ts)
 
@@ -472,7 +654,7 @@ class TripLogger:
         if self.be.kind != "ELM":
             return
         ph = 0 if self.phase is None else self.phase
-        if now - self.last_volt < VOLT_IV[ph]:
+        if now - self.last_volt < (self.volt_iv if self.profile else VOLT_IV[ph]):
             return
         self.last_volt = now
         lines = self.be.link.cmd("ATRV", 2.0)[0]; rv = " ".join(lines).strip()
@@ -498,12 +680,12 @@ class TripLogger:
             if self.alt in (1, 2):
                 self.out(f"  [{(now - self.t_start) / 60:5.1f} min] Ładowanie: brak – silnik nie pracuje ({self.volt:.2f} V, akumulator)")
                 if self.alt_t is not None:
-                    self.alt_time[self.alt] += min(now - self.alt_t, 10.0)
+                    self.alt_time[self.alt] += min(now - self.alt_t, self.alt_cap)
             self.alt = None; self.alt_t = None
             w.write(T_ALT[0], 0, "")
             return
         if self.alt is not None and self.alt_t is not None:
-            self.alt_time[self.alt] += min(now - self.alt_t, 10.0)
+            self.alt_time[self.alt] += min(now - self.alt_t, self.alt_cap)
         self.alt_t = now
         st = alt_state(self.volt, self.alt)
         if st != self.alt and self.alt is not None:
@@ -707,7 +889,7 @@ class TripLogger:
         self.pids = [p for p in self.sched if p in sup or p == 0x01]
         miss = [p for p in SCHED if p not in self.pids]
         self.out("  Odczytywane PID-y: " + " ".join(f"{p:02X}" for p in self.pids) + (f"  (ECU nie ma: {' '.join(f'{p:02X}' for p in miss)})" if miss else ""))
-        self.out("  Sonda B1S2: " + ("co 5 s" if self.b1s2 else "co 20–30 s") + ("" if 0x15 in self.pids else " (ECU nie ma 0115)"))
+        self.out("  Sonda B1S2: " + ("co 5 s" if self.b1s2 else f"co {self.iv(0x15, 0.0):.1f} s" if self.profile else "co 20–30 s") + ("" if 0x15 in self.pids else " (ECU nie ma 0115)"))
         if self.be.kind == "KKL" and self.honda_every and not self.honda_f:
             self.honda_f = open(base + "_honda.csv", "w", encoding="utf-8")
             self.honda_f.write("t_s;etykieta;" + ";".join(f"{a:02X}" for a in range(0x60)) + "\n")
@@ -828,7 +1010,7 @@ class TripLogger:
                     pid, score = self.pick(now)
                     if pid is None:
                         self.out("! brak PID-ow do odczytu"); break
-                    if score < 1.0:                       # wszystko swieze (szybki KKL) - krotka pauza
+                    if score < (0.6 if self.profile else 1.0):   # 5.14: profil nie marnuje wolnego czasu adaptera; pauza, gdy wszystko swieze
                         time.sleep(0.02); continue
                     t = time.perf_counter(); d = self.be.get_pid(pid); dt = time.perf_counter() - t
                     self.req_times.append(time.perf_counter())
@@ -957,7 +1139,7 @@ class TripLogger:
         pids = {}
         for p in self.pids:
             h = list(self.hist[p]); act = (h[-1] - h[0]) / (len(h) - 1) if len(h) > 2 else None
-            pids[p] = (self.sched[p][0], self.vals.get(p), self.iv(p, now), act, self.nreq[p], p in self.dropped)
+            pids[p] = (self.sched[p][0], self.vals.get(p), self.prof_iv.get(p) or self.iv(p, now), act, self.nreq[p], p in self.dropped)
         v = self.vals
         tft = v[0x06] + v[0x07] if 0x06 in v and 0x07 in v else None
         self._snap = {"phase": self.phase, "el": now - self.t_start, "dist": self.dist, "rate": rate, "rows": self.rows,
@@ -1064,19 +1246,21 @@ def analyze_trip(log, step=1.0):
     ect = [(r[0], g(r, ECT)) for r in rows if g(r, ECT) is not None]
     if ect:
         L.append(""); L.append("## Temperatury")
-        row("ECT start / max / koniec", f"{ect[0][1]:.0f} / {max(v for _, v in ect):.0f} / {ect[-1][1]:.0f} °C")
+        deg = lambda x: f"{x:.0f} °C"                       # 5.14: 'koniec' tylko, gdy odczyt siega konca logu
+        row("ECT", f"{'start' if log[ECT]['t'][0] - t0 <= CS.END_OK_S else 'pierwszy odczyt'} {deg(ect[0][1])}, max {deg(max(v for _, v in ect))}, {CS.end_text(log, ECT, deg, t0, t1)[1]}")
         up = []
         for thr in (50, 80):
             hit = next((tt for tt, v in ect if v >= thr), None)
             if ect[0][1] < thr:
-                up.append(f"{thr} °C po " + (f"{hit / 60:.1f} min" if hit is not None else "– (nie osiągnięto)"))
+                up.append(f"{thr} °C po " + (f"{hit / 60:.1f} min" if hit is not None else "– (nie osiągnięto)" if t1 - log[ECT]["t"][-1] <= CS.END_OK_S
+                                               else "– (odczyt ECT skończył się wcześniej)"))
         if up:
             row("Dogrzewanie", ", ".join(up))
         hot = next((tt for tt, v in ect if v >= 80), None)
         if hot is not None:
-            w = [v for tt, v in ect if tt >= hot]; row("Po rozgrzaniu", f"średnio {_avg(w):.0f} °C, {min(w):.0f}–{max(w):.0f} °C")
+            w = [v for tt, v in ect if tt >= hot]; row("Po rozgrzaniu", f"średnio {_avg(w):.0f} °C, {min(w):.0f}–{max(w):.0f} °C" + CS.part_note(log, ECT, t0, t1))
         if IAT in log:
-            iat = [g(r, IAT) for r in rows if g(r, IAT) is not None]; row("Powietrze (IAT)", f"{min(iat):.0f}–{max(iat):.0f} °C")
+            iat = [g(r, IAT) for r in rows if g(r, IAT) is not None]; row("Powietrze (IAT)", f"{min(iat):.0f}–{max(iat):.0f} °C" + CS.part_note(log, IAT, t0, t1))
     # mieszanka
     def warm_cl(r):
         e = g(r, ECT); f = g(r, FS)
@@ -1084,7 +1268,12 @@ def analyze_trip(log, step=1.0):
     W = [r for r in rows if warm_cl(r)]
     L.append(""); L.append("## Mieszanka (ECT ≥ 80 °C, pętla zamknięta)")
     if LTFT in log:
-        lt = log[LTFT]["v"]; row("LTFT start → koniec", f"{lt[0]:+.1f} → {lt[-1]:+.1f} %")
+        lt = log[LTFT]["v"]; pc = lambda x: f"{x:+.1f} %"
+        row("LTFT", f"{'start' if log[LTFT]['t'][0] - t0 <= CS.END_OK_S else 'pierwszy odczyt'} {pc(lt[0])}, {CS.end_text(log, LTFT, pc, t0, t1)[1]}")
+    if STFT in log and CS.part_note(log, STFT, t0, t1):
+        row("STFT, średnia", f"{_avg(log[STFT]['v']):+.1f} %" + CS.part_note(log, STFT, t0, t1))
+    if not W:
+        row("Tabela", "brak: w logu nie ma jednocześnie ECT ≥ 80 °C i pętli zamkniętej" + (" – odczyt ECT" + CS.part_note(log, ECT, t0, t1).replace(" (z ", " tylko z ").rstrip(")") if ECT in log and CS.part_note(log, ECT, t0, t1) else ""))
     if FS in log:
         fs = [(r[0], g(r, FS), g(r, ECT)) for r in rows if g(r, FS) is not None]
         cl = next(((tt, e) for tt, v, e in fs if v == 2), None)    # 5.12: z calej trasy + ECT w tej chwili
@@ -1127,13 +1316,13 @@ def analyze_trip(log, step=1.0):
         pts = [(tt, v) for tt, v in zip(log[nm]["t"], log[nm]["v"]) if (not he or (he.at(tt) or 0) >= 80) and (not hf or hf.at(tt) == 2)]
         if len(pts) > 5:
             vs = [v for _, v in pts]; dts = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]))
-            so.append((lab, f"{min(vs):.2f}–{max(vs):.2f} V, średnio {_avg(vs):.2f} V, próbka co {dts[len(dts) // 2]:.1f} s"))
+            so.append((lab, f"{min(vs):.2f}–{max(vs):.2f} V, średnio {_avg(vs):.2f} V, próbka co {dts[len(dts) // 2]:.1f} s" + CS.part_note(log, nm, t0, t1)))
     if CS.VOLT in log:
         vv = [g(r, CS.VOLT) for r in run if g(r, CS.VOLT) is not None]
         if vv:
             sp = alt_spans(log[CS.VOLT]["t"], log[CS.VOLT]["v"], log.get(RPM))
             hi = sum(b - a for a, b, st in sp if st == 2); lo = sum(b - a for a, b, st in sp if st == 1)
-            so.append(("Napięcie, silnik pracuje", f"{min(vv):.1f}–{max(vv):.1f} V, średnio {_avg(vv):.2f} V"))
+            so.append(("Napięcie, silnik pracuje", f"{min(vv):.1f}–{max(vv):.1f} V, średnio {_avg(vv):.2f} V" + CS.part_note(log, CS.VOLT, t0, t1)))
             if hi + lo > 0:
                 so.append((f"HI ≥ {ALT_HI_ABOVE:g} V / LO ≤ {ALT_LO_BELOW:g} V", f"{hi / 60:.1f} / {lo / 60:.1f} min"))
     if so:

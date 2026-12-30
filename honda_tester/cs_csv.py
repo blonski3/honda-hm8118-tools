@@ -160,6 +160,104 @@ def read_log(path):
     return out
 
 
+# ------------------------------------------------------------------ 5.14: uklad pliku i pokrycie serii
+END_OK_S = 30.0                             # "koniec" tylko, gdy ostatnia probka jest najwyzej tyle przed koncem logu
+
+
+def wide_layout(path):
+    """5.14: czy to uklad poziomy (Car Scanner CSV #2 / #3: kolumna czasu i po kolumnie na czujnik)?
+    Zwraca '' dla CSV #1 i plikow nierozpoznanych, 'CSV #2' (puste pola), 'CSV #3' (pola wypelnione) dla poziomych.
+    Rozroznienie #2 / #3 po pustych polach to HIPOTEZA - komunikat dla uzytkownika jest ten sam."""
+    with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
+        lines = [x for _, x in zip(range(60), f)]
+    if len(lines) < 2:
+        return ""
+    head = lines[0]; sep = max(";,\t", key=head.count)
+    rows = list(csv.reader(lines, delimiter=sep)); h = [c.strip() for c in rows[0]]
+    while h and not h[-1]:                                  # CSV #1 konczy wiersz srednikiem
+        h.pop()
+    if h[:4] == ["SECONDS", "PID", "VALUE", "UNITS"] or len(h) < 2:
+        return ""
+    if h[0].lower() not in ("seconds", "time", "timestamp", "date", "datetime", "czas"):
+        return ""
+    body = [r[1:len(h)] for r in rows[1:] if any(c.strip() for c in r)]
+    return "CSV #2" if any(not c.strip() for r in body for c in r) else "CSV #3"
+
+
+def open_log(path):
+    """5.14: read_log z czytelnym komunikatem (ValueError), gdy plik ma inny uklad albo nie jest logiem."""
+    if wide_layout(path):
+        raise ValueError("Ten plik ma układ poziomy (jedna kolumna na czujnik, CSV #2 albo #3). Wyeksportuj jako CSV #1: "
+                         "w Car Scannerze otwórz nagranie, wybierz eksport i format CSV #1. CSV #3 wypełnia luki starymi wartościami, więc nie nadaje się do analizy.")
+    try:
+        log = read_log(path)
+    except (ValueError, UnicodeDecodeError, csv.Error) as ex:
+        raise ValueError("To nie jest log Car Scannera ani tej aplikacji. Wybierz plik CSV z folderu logs albo eksport CSV #1 z Car Scannera.") from ex
+    if not log:
+        raise ValueError("Plik nie zawiera żadnych odczytów. Nagranie było puste albo przerwane na starcie – wybierz inny plik.")
+    return log
+
+
+def _pl(x, p=1):
+    return f"{x:.{p}f}".replace(".", ",")
+
+
+def coverage(log):
+    """{seria: {'n', 'dt' (mediana odstepu), 'first', 'last' [s od poczatku logu], 'share' (0-1 czasu logu), 'ends' (czy siega konca)}}"""
+    t0, t1 = span(log); T_ = max(t1 - t0, 1e-9)
+    return {n: {"n": len(d["t"]), "dt": stats(d)["dt_med"], "first": d["t"][0] - t0, "last": d["t"][-1] - t0,
+                "share": (d["t"][-1] - d["t"][0]) / T_, "ends": t1 - d["t"][-1] <= END_OK_S} for n, d in log.items() if d["t"]}
+
+
+def part_note(log, name, t0=None, t1=None):
+    """Dopisek do sredniej: '' gdy seria obejmuje co najmniej polowe logu, inaczej ' (z pierwszych 1,1 min)' albo ' (z 12,0–14,5 min)'."""
+    d = log.get(name)
+    if not d or not d["t"]:
+        return ""
+    if t0 is None:
+        t0, t1 = span(log)
+    a, b = d["t"][0] - t0, d["t"][-1] - t0
+    if b - a >= (t1 - t0) / 2:
+        return ""
+    return f" (z pierwszych {_pl(b / 60)} min)" if a <= END_OK_S else f" (z {_pl(a / 60)}–{_pl(b / 60)} min)"
+
+
+def end_text(log, name, fmt, t0=None, t1=None):
+    """(czy koniec znany, tekst): 'koniec 63 °C' albo 'ostatni odczyt 63 °C w 1,1 min'."""
+    d = log[name]
+    if t0 is None:
+        t0, t1 = span(log)
+    ok = t1 - d["t"][-1] <= END_OK_S
+    return ok, (f"koniec {fmt(d['v'][-1])}" if ok else f"ostatni odczyt {fmt(d['v'][-1])} w {_pl((d['t'][-1] - t0) / 60)} min")
+
+
+def coverage_lines(log):
+    """Tabela pokrycia i ostrzezenia (karta Logi po otwarciu pliku). Najpierw ostrzezenia."""
+    raw = [n for n in log if n in set(N.values()) | {VOLT, FUELSYS_NAME} or (n.startswith("Honda: "))]
+    names = raw or [n for n in log if n != MARKER]
+    cov = coverage(log); t0, t1 = span(log); W = []; full = t1 - t0
+    short = lambda n: n.replace(" - Bank 1", "").replace("Intake manifold absolute pressure", "MAP")
+    early = [n for n in names if not cov[n]["ends"]]; late = [n for n in names if cov[n]["first"] > max(END_OK_S, full * 0.05)]
+    single = [n for n in names if cov[n]["n"] == 1]
+    if full < 60:
+        W.append(f"! Log trwa tylko {full:.0f} s – średnie mogą być przypadkowe.")
+    if early:
+        W.append("! Kończą się przed końcem logu: " + ", ".join(f"{short(n)} ({_pl(cov[n]['last'] / 60)} min)" for n in early)
+                 + ". Car Scanner nagrywa tylko czujniki widoczne na ekranie – zostaw jeden ekran na całą jazdę.")
+    if late:
+        W.append("! Zaczynają się później: " + ", ".join(f"{short(n)} (od {_pl(cov[n]['first'] / 60)} min)" for n in late) + ".")
+    slow = [n for n in (RPM, HONDA_CSV["RPM"][0]) if n in cov and cov[n]["dt"] > 1.5]
+    if slow:
+        W.append(f"! RPM co {_pl(cov[slow[0]]['dt'])} s – za rzadko na hamownię i szybkie zmiany. Zmniejsz liczbę czujników na ekranie.")
+    if single:
+        W.append("! Tylko jeden odczyt: " + ", ".join(short(n) for n in single) + ".")
+    L = ["## Pokrycie danych"] + (W or ["  Wszystkie serie sięgają od początku do końca logu."])
+    L += ["", f"  {'seria':38s} {'próbek':>6s} {'co [s]':>7s} {'od min':>7s} {'do min':>7s}"]
+    for n in sorted(names, key=lambda n: (cov[n]["ends"], cov[n]["dt"])):
+        c = cov[n]; L.append(f"  {short(n)[:38]:38s} {c['n']:6d} {_pl(c['dt']):>7s} {_pl(c['first'] / 60):>7s} {_pl(c['last'] / 60):>7s}" + ("" if c["ends"] else "  !"))
+    return L
+
+
 def span(log):
     return min(d["t"][0] for d in log.values()), max(d["t"][-1] for d in log.values())
 
@@ -299,18 +397,19 @@ def analyze(log):
     L.append(""); L.append("## Cały log")
     for n, lab in ((STFT, "STFT"), (LTFT, "LTFT"), (D_TFT[0], "TFT = STFT + LTFT"), (HONDA_CSV["TFT"][0], "TFT = STFT + LTFT"), (D_IDC[0], "IDC (szacunek)"), (HONDA_CSV["IDC"][0], "IDC z czasu wtrysku")):
         if n in log:
-            s = stats(log[n]); row(lab, f"średnio {s['avg']:+.1f} %  ({s['min']:+.1f} … {s['max']:+.1f})")
+            s = stats(log[n]); row(lab, f"średnio {s['avg']:+.1f} %  ({s['min']:+.1f} … {s['max']:+.1f})" + part_note(log, n, t0, t1))
     if ECT in log:
-        s = stats(log[ECT]); row("Ciecz start / max / koniec", f"{log[ECT]['v'][0]:.0f} / {s['max']:.0f} / {log[ECT]['v'][-1]:.0f} {C}")
+        s = stats(log[ECT]); deg = lambda x: f"{x:.0f} °C"
+        row("Ciecz", f"{'start' if log[ECT]['t'][0] - t0 <= END_OK_S else 'pierwszy odczyt'} {deg(log[ECT]['v'][0])}, max {deg(s['max'])}, {end_text(log, ECT, deg, t0, t1)[1]}")
     if IAT in log:
-        s = stats(log[IAT]); row("Powietrze", f"{s['min']:.0f}–{s['max']:.0f} {C}")
+        s = stats(log[IAT]); row("Powietrze", f"{s['min']:.0f}–{s['max']:.0f} {C}" + part_note(log, IAT, t0, t1))
     for n, lab in ((O2A, "Sonda B1S1 (ECT ≥ 70)"), (O2B, "Sonda B1S2 (ECT ≥ 70)")):
         if n in log and len(log[n]["v"]) > 3:
             hot = Hold(log[ECT], 120) if ECT in log else None
             pts = [(t, v) for t, v in zip(log[n]["t"], log[n]["v"]) if not hot or (hot.at(t) or 0) >= 70]
             if len(pts) >= 4:
                 vs = [v for _, v in pts]; dt = _avg([b[0] - a[0] for a, b in zip(pts, pts[1:])])
-                row(lab, f"{min(vs):.2f}–{max(vs):.2f} V, średnio {_avg(vs):.2f} V, próbka co {dt:.1f} s" + (" (za rzadko do oceny przełączania)" if dt > 0.6 else ""))
+                row(lab, f"{min(vs):.2f}–{max(vs):.2f} V, średnio {_avg(vs):.2f} V, próbka co {dt:.1f} s" + (" (za rzadko do oceny przełączania)" if dt > 0.6 else "") + part_note(log, n, t0, t1))
     if VOLT in log:
-        s = stats(log[VOLT]); row("Napięcie", f"{s['min']:.1f}–{s['max']:.1f} V")
+        s = stats(log[VOLT]); row("Napięcie", f"{s['min']:.1f}–{s['max']:.1f} V" + part_note(log, VOLT, t0, t1))
     return L

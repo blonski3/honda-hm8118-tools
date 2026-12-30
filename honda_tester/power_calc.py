@@ -502,6 +502,32 @@ def pulls_from_log(log, min_gain=900.0):
     return out
 
 
+def dyno_reason(log, min_gain=900.0, tps_min=60.0):
+    """5.14: dlaczego w logu nie ma przejazdu do hamowni i co zrobic (jedno-dwa zdania)."""
+    lg = _view(log); c = lambda x, p=1: f"{x:.{p}f}".replace(".", ",")
+    miss = [lab for n, lab in ((RPM, "RPM"), (SPD, "prędkości"), (TPS, "przepustnicy")) if n not in lg or len(lg[n]["t"]) < 2]
+    if miss:
+        return f"W logu brakuje odczytów: {', '.join(miss)}. Nagraj jazdę z profilem „Moc”."
+    top = max(tps_full(x) for x in lg[TPS]["v"])
+    if top < tps_min:
+        return f"Nie było pełnego gazu: najwyżej {top:.0f} % (potrzeba co najmniej {tps_min:.0f} %)."
+    med = lambda s: (lambda d: d[len(d) // 2] if d else 0.0)(sorted(b - a for a, b in zip(s["t"], s["t"][1:])))
+    dr, dt = med(lg[RPM]), med(lg[TPS]); slow = max(dr, dt)
+    if slow > 1.5:
+        return (f"Próbki są za rzadkie: RPM co {c(dr)} s, przepustnica co {c(dt)} s, a rozpędzanie trwa zwykle 5–10 s. "
+                "W Car Scannerze zostaw na ekranie 4 czujniki (RPM, prędkość, MAP, przepustnica) albo użyj Testy → Hamownia.")
+    ht = _Hold(lg[TPS], 3.0); best = 0.0; lo = None; pk = 0.0
+    for t, r in zip(lg[RPM]["t"], lg[RPM]["v"]):
+        x = ht.at(t)
+        if x is not None and tps_full(x) >= tps_min and (lo is None or r >= pk - 40):
+            lo = r if lo is None else lo; pk = max(pk, r); best = max(best, pk - lo)
+        else:
+            lo = None; pk = 0.0
+    if best < min_gain:
+        return f"Pełny gaz był, ale obroty wzrosły najwyżej o {best:.0f} rpm (potrzeba {min_gain:.0f} rpm na jednym biegu). Zacznij od ok. 2000 rpm i trzymaj gaz dłużej."
+    return "Było rozpędzanie, ale nie da się rozpoznać biegu albo próbek jest za mało. Jedź na 2. lub 3. biegu bez zmiany biegu i bez ruszania sprzęgłem."
+
+
 ACC_TARGETS = ((0, 50), (0, 60), (0, 80), (0, 100), (60, 100), (80, 120))
 
 

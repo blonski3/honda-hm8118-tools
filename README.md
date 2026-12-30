@@ -4,7 +4,7 @@ Dwie niezależne aplikacje na Windows 11 (Python 3.12, Tkinter).
 
 | Katalog | Co to jest | Najnowsza wersja w repo | Następna |
 |---|---|---|---|
-| [`honda_tester/`](honda_tester/) | Diagnostyka Hondy Civic EJ6 1996 (D16Y7) przez ELM327 lub kabel KKL: Live, trasa, logi, testy | **5.13** | 5.14 |
+| [`honda_tester/`](honda_tester/) | Diagnostyka Hondy Civic EJ6 1996 (D16Y7) przez ELM327 lub kabel KKL: Live, trasa, logi, testy | **5.14** | 5.15 |
 | [`hm8118_app/`](hm8118_app/) | Pomiar kondensatorów mostkiem LCR HM8118: C / ESR, partie, formowanie (DP832A), wykresy, raport HTML | **0.12** | |
 | [`docs/`](docs/) | Dokumenty z planem prac dla obu aplikacji | | |
 
@@ -37,8 +37,8 @@ Biblioteki doinstalują się same. Obie aplikacje mają tryb symulatora, więc d
 | Wersja | Stan |
 |---|---|
 | 5.12 | Starsza. Do niej odnosi się dokument o Civicu |
-| **5.13** | **Najnowsza, kod w repo.** To 5.12 z wersją w nazwie pliku CSV i bez komunikatu o Moście Wi-Fi |
-| 5.14 | Plan: P1–P3 (dane i komunikaty, grupy i priorytety, Live) |
+| 5.13 | Pierwszy commit w repo. To 5.12 z wersją w nazwie pliku CSV i bez komunikatu o Moście Wi-Fi |
+| **5.14** | **Najnowsza, kod w repo.** P1–P3: pokrycie danych i czytelne komunikaty, profile odczytu, Live z alarmami |
 | 5.15 | Plan: P4–P6 (moc i moment, Ustawienia, symulator) |
 | później | P7: nowe funkcje, po wyborze użytkownika |
 
