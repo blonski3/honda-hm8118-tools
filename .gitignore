@@ -4,3 +4,5 @@ __pycache__/
 hm8118_app/tests/_*
 hm8118_app/autosave/
 hm8118_app/reform_config.json
+hm8118_app/hm8118_config.json
+hm8118_app/esr_user_points.json
