@@ -19,6 +19,7 @@ class Widget:
         self._binds = {}
         if isinstance(master, Widget): master.children_.append(self)
     def __str__(self): return self._name
+    def winfo_class(self): return type(self).__name__
     def __getattr__(self, n):
         return lambda *a, **k: None
     def pack(self, *a, **k): self._mapped = True
@@ -87,6 +88,8 @@ def install():
     mb.askyesnocancel = _ync
     mb.WARN = []; mb.showwarning = lambda *a, **k: mb.WARN.append(a)
     tk.ttk, tk.filedialog, tk.messagebox = ttk, fd, mb
+    sys.modules["sv_ttk"] = types.SimpleNamespace(set_theme=lambda *a: None)
+    tk.PhotoImage = Widget
     sys.modules.update({"tkinter": tk, "tkinter.ttk": ttk, "tkinter.filedialog": fd, "tkinter.messagebox": mb})
     agg = types.ModuleType("matplotlib.backends.backend_tkagg")
     class Canvas:

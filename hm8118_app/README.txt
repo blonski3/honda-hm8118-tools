@@ -1,4 +1,4 @@
-HM8118 capacitor tester  v0.12
+HM8118 capacitor tester  v0.13
 Author: project author
 =============================
 First start (creates .venv and installs the packages from requirements.txt):
@@ -9,6 +9,7 @@ VS Code uses .venv\Scripts\python.exe (see .vscode/settings.json).
 Files
   hm8118_app.py        GUI (dark): C / ESR meter (default), Capacitor batch, Sweeps
   hm8118_ui.py         GUI part 2: Setup sections, batch tools, export, ESR reference, reforming window
+  hm8118_theme.py      colours, fonts, rounded cards, display scaling, dark title bar
   hm8118_analysis.py   statistics, histogram, bins, batch comparison, Rs-C-ESL fit, CSV / XLSX export
   reform_dp832.py      capacitor reforming with a Rigol DP832A + simulator
   hm8118_core.py       instrument I/O, simulator, evaluation, plots, HTML report
@@ -38,6 +39,10 @@ Unverified on hardware (tested only with the simulators)
   - Leakage guide value 0.01 x C x V uA and the reforming profile are practical values, not from a verified standard.
   - n of the ESR reference points "earlier sessions" and "Batch 7" is assumed.
 
+Changes in v0.13
+  - New look for Windows 11 (sv-ttk theme): rounded cards, Segoe UI Variable, one accent colour, dark title bar, plots in
+    the colours of the window. Sharp at 125-200 % display scaling. Status, progress and Stop are now at the bottom.
+  - Layout of the three batch plots, compact table and meter tiles unchanged. Without sv-ttk a plain theme is used.
 Changes in v0.12
   - ESR ref (typical used): new Setup window with the points, curve and delete; "Add batch median to ESR reference".
   - Messages say what happened and what to do; raw replies and exceptions only in the Log. Own row for status, progress, Stop.
