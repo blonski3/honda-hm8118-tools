@@ -32,7 +32,7 @@ if not exist ".venv\Scripts\python.exe" (
 if errorlevel 1 goto :fail
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto :fail
-".venv\Scripts\python.exe" -c "import serial, matplotlib, tkinter, openpyxl, pyvisa; print('OK: pyserial', serial.VERSION, '| matplotlib', matplotlib.__version__)"
+".venv\Scripts\python.exe" -c "import serial, matplotlib, tkinter, openpyxl, pyvisa, sv_ttk; print('OK: pyserial', serial.VERSION, '| matplotlib', matplotlib.__version__)"
 if errorlevel 1 goto :fail
 
 echo.

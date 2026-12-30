@@ -1,6 +1,6 @@
 """HM8118 GUI, part 2 (v0.12): Setup sections, batch tools, export, ESR reference window, reforming window.
 Mixed into App (hm8118_app.py)."""
-import datetime, math, os, threading, time
+import datetime, math, os, re, threading, time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -11,13 +11,10 @@ import hm8118_analysis as ana
 import hm8118_core as core
 import reform_dp832 as reform
 from hm8118_core import fmt_freq, fmt_ohm, fmt_uF
+from hm8118_theme import C, FONT_B, Tooltip, px
 
-C = {"bg": "#1e1f22", "panel": "#2b2d31", "field": "#383a40", "fg": "#e6e6e6", "dim": "#9aa0a6",
-     "accent": "#4fc3f7", "ok": "#4caf50", "warn": "#ffb300", "reject": "#ef5350", "sel": "#0d47a1",
-     "tile": "#232428"}
-FONT_B = ("Segoe UI", 11, "bold")
 NO_V = "—"
-BIN_COLORS = ("#4caf50", "#c0ca33", "#ffb300", "#ef5350")
+BIN_COLORS = ("ok", "accent", "warn", "reject")  # palette names
 
 SHORTCUTS = (("F5", "Measure (meter: also Pause; batch: next part)"), ("Space", "Next part (batch)"),
              ("L", "Log reading (meter)"), ("Delete", "Delete the selected parts (batch table)"),
@@ -164,8 +161,16 @@ class UiExt:
         show(opened)
         return body
 
-    def hint(self, parent, text):
-        ttk.Label(parent, text=text, style="Hint.TLabel", justify="left", wraplength=350).pack(anchor="w", pady=(0, 3))
+    def hint(self, parent, text, plain=False):
+        """Description of the field above: tooltip on the whole row + its default value next to the field.
+        plain=True: normal text."""
+        rows = parent.winfo_children()
+        if plain or not rows or rows[-1].winfo_class() not in ("TFrame", "Frame"):
+            ttk.Label(parent, text=text, style="Hint.TLabel", justify="left", wraplength=px(350)).pack(anchor="w", pady=(0, px(6)))
+            return
+        m = re.search(r"Default:? ([^;.]*(?:\.\d+)?)", text)
+        ttk.Label(rows[-1], text="ⓘ " + (f"default {m.group(1).split(' (')[0].split(':')[0]}" if m else ""), style="Hint.TLabel").pack(side="right", padx=(px(6), 0))
+        Tooltip(rows[-1], text)
 
     def build_scrolled_drawer(self, d):
         """Setup is longer than the window: canvas + scrollbar. Returns the inner frame."""
@@ -184,6 +189,15 @@ class UiExt:
         return inner
 
     def build_setup_v12(self, d):
+        # ---- appearance
+        s = self.section(d, "Appearance")
+        self.v_theme = tk.StringVar(value=str(self.cfg.get("theme", "dark")).capitalize())
+        self._row(s, "Theme", lambda f: ttk.Combobox(f, textvariable=self.v_theme, values=["Dark", "Light", "System"], state="readonly", width=9), lw=14)
+        self.hint(s, "System = as set in Windows. Default Dark")
+        self.v_zoom = tk.StringVar(value=f"{float(self.cfg.get('ui_zoom', 1.0)) * 100:.0f} %")
+        self._row(s, "Size", lambda f: ttk.Combobox(f, textvariable=self.v_zoom, values=["90 %", "100 %", "110 %", "125 %", "150 %"], state="readonly", width=9), lw=14)
+        self.hint(s, "Size of text and controls, in addition to the Windows display scaling. Default 100 %")
+        ttk.Button(s, text="Save (used at the next start)", command=self.save_look).pack(fill="x", pady=2)
         # ---- timing and contact
         s = self.section(d, "Timing & contact check")
         self.v_par = {}
@@ -219,13 +233,13 @@ class UiExt:
         ttk.Button(mf, text="Save to slot", command=lambda: self.ins_memory("save")).pack(side="left", expand=True, fill="x", padx=1)
         ttk.Button(mf, text="Recall slot", command=lambda: self.ins_memory("recall")).pack(side="left", expand=True, fill="x", padx=1)
         self.hint(s, "Bridge memory: 0 = settings at power-on, 9 recalls factory settings.")
-        self.hint(s, "Fixed by the app:\n" + "\n".join(f"• {a} – {b}" for a, b in core.INSTRUMENT_LOCKED))
-        self.hint(s, "Front panel only (no remote command found in the manual): " + ", ".join(core.INSTRUMENT_PANEL_ONLY) + ".")
+        self.hint(s, "Fixed by the app:\n" + "\n".join(f"• {a} – {b}" for a, b in core.INSTRUMENT_LOCKED), plain=True)
+        self.hint(s, "Front panel only (no remote command found in the manual): " + ", ".join(core.INSTRUMENT_PANEL_ONLY) + ".", plain=True)
         self._ins_time()
 
         # ---- ESR reference, bins
         s = self.section(d, "ESR ref (typical used) & bins")
-        self.hint(s, "Medians of your own used parts @10 kHz. Without points near the C / V in use, the new-part limit is used.")
+        self.hint(s, "Medians of your own used parts @10 kHz. Without points near the C / V in use, the new-part limit is used.", plain=True)
         ttk.Button(s, text="Reference points and curve…", command=self.open_esr_ref).pack(fill="x", pady=2)
         self.v_bins = []
         hd = ttk.Frame(s, style="Panel.TFrame"); hd.pack(fill="x")
@@ -240,7 +254,7 @@ class UiExt:
                 e = ttk.Entry(f, textvariable=v, width=8); e.pack(side="left", padx=(0, 14))
                 e.bind("<Return>", lambda ev: self.apply_bins()); e.bind("<FocusOut>", lambda ev: self.apply_bins())
             self.v_bins.append(vs)
-        self.hint(s, "First bin with both limits met; the rest goes to the next bin. Bins never change OK / WARN / REJECT.")
+        self.hint(s, "First bin with both limits met; the rest goes to the next bin. Bins never change OK / WARN / REJECT.", plain=True)
         ttk.Button(s, text="Reset to defaults", command=self.reset_bins).pack(fill="x", pady=2)
 
         # ---- DP832A
@@ -261,6 +275,13 @@ class UiExt:
         ttk.Button(bf, text="Save", command=self.save_rf).pack(side="left", expand=True, fill="x", padx=1)
         ttk.Button(bf, text="Test connection", command=self.test_rf).pack(side="left", expand=True, fill="x", padx=1)
         ttk.Button(bf, text="Reset to defaults", command=self.reset_rf).pack(side="left", expand=True, fill="x", padx=1)
+
+    def save_look(self):
+        self.cfg["theme"] = self.v_theme.get().lower()
+        self.cfg["ui_zoom"] = int(self.v_zoom.get().split()[0]) / 100
+        self.cfg["window"] = dict(self.cfg.get("window") or {}, sash=None)
+        core.save_config(self.cfg)
+        self.status("Appearance saved – close and start the program again to use it", C["ok"])
 
     def _read_fields(self, rows):
         """rows: (label, text, lo, hi). Returns numbers; shows a message and returns None on the first invalid one."""
@@ -397,18 +418,21 @@ class UiExt:
     # ================================================================ batch tools
     def build_batch_bar(self, right):
         """Big result of the last part (readable from a distance) + tools above the plots."""
-        big = ttk.Frame(right, style="Tile.TFrame", padding=(14, 4)); big.pack(fill="x", pady=(0, 4))
+        big = ttk.Frame(right, style="HMBig.TFrame", padding=(px(18), px(8))); big.pack(fill="x", pady=(0, px(8)))
         self.lbl_last_bin = ttk.Label(big, text="", style="BigRes.TLabel"); self.lbl_last_bin.pack(side="right")
-        self.lbl_last_status = ttk.Label(big, text="—", style="TileVal.TLabel"); self.lbl_last_status.pack(side="left")
+        self.lbl_last_status = ttk.Label(big, text="—", style="BigStat.TLabel"); self.lbl_last_status.pack(side="left")
         self.lbl_last = ttk.Label(big, text="", style="BigRes.TLabel"); self.lbl_last.pack(side="left", padx=(24, 0))
-        bar = ttk.Frame(right, style="Panel.TFrame", padding=(6, 3)); bar.pack(fill="x", pady=(0, 4))
+        bar = ttk.Frame(right, style="HMCard.TFrame", padding=(px(8), px(5))); bar.pack(fill="x", pady=(0, px(8)))
         self.v_hist = tk.BooleanVar(value=False)
         ttk.Checkbutton(bar, text="Histogram", variable=self.v_hist, command=self.refresh_batch).pack(side="left", padx=4)
+        self.v_band = tk.BooleanVar(value=self.ev.get("show_band", True))
+        ttk.Checkbutton(bar, text="Tolerance band", variable=self.v_band, command=self.apply_eval).pack(side="left", padx=4)
         self.v_onlybad = tk.BooleanVar(value=False)
-        ttk.Checkbutton(bar, text="Table: only WARN / REJECT", variable=self.v_onlybad, command=self.refresh_batch).pack(side="left", padx=4)
+        ttk.Checkbutton(bar, text="Only WARN / REJECT", variable=self.v_onlybad, command=self.refresh_batch).pack(side="left", padx=4)
         self.v_sound = tk.BooleanVar(value=bool(self.cfg.get("sound")))
         ttk.Checkbutton(bar, text="Sound", variable=self.v_sound, command=self._sound_changed).pack(side="left", padx=4)
-        for t, fn in (("Reform capacitor…", self.open_reform), ("Compare batches…", self.open_compare), ("Export…", self.export_dialog)):
+        for t, fn in (("Reform capacitor…", self.open_reform), ("Compare batches…", self.open_compare),
+                      ("Median → ESR ref", self.add_median_ref), ("Export…", self.export_dialog)):
             ttk.Button(bar, text=t, command=fn).pack(side="right", padx=2)
 
     def _sound_changed(self):
@@ -541,7 +565,7 @@ class UiExt:
             c.bind("<<ComboboxSelected>>", show)
         ttk.Button(top, text="Export…", command=save).pack(side="right")
         for c in cols:
-            tr.heading(c, text=c); tr.column(c, width=100, anchor="e")
+            tr.heading(c, text=c); tr.column(c, width=px(100), anchor="e")
         info.pack(side="bottom", anchor="w"); tr.pack(fill="both", expand=True, pady=8)
         show(); self._center(w, 820, 520)
         self._cmp = {"win": w, "rows": st, "tree": tr}
@@ -557,9 +581,9 @@ class UiExt:
         cols = ("C [µF]", "V", "ESR [Ω]", "n", "Label")
         tr = ttk.Treeview(left, columns=cols, show="headings", style="Batch.Treeview", height=18)
         for c, wd in zip(cols, (70, 50, 80, 45, 170)):
-            tr.heading(c, text=c); tr.column(c, width=wd, anchor="w" if c == "Label" else "e")
+            tr.heading(c, text=c); tr.column(c, width=px(wd), anchor="w" if c == "Label" else "e")
         tr.pack(fill="y", expand=True)
-        fig = Figure(figsize=(6, 4.5), dpi=96); can = FigureCanvasTkAgg(fig, master=f)
+        fig = Figure(figsize=(6, 4.5), dpi=px(96)); can = FigureCanvasTkAgg(fig, master=f)
         vv = tk.StringVar(value=f"{self.cap_vr() or 25:g}")
         bf = ttk.Frame(left, style="Panel.TFrame"); bf.pack(fill="x", pady=6)
 
@@ -613,7 +637,7 @@ class ReformWindow:
         self.app, self.running, self.stop_ev, self.data, self.thread = app, False, threading.Event(), [], None
         w = self.win = tk.Toplevel(app); w.configure(bg=C["panel"]); w.title("Reform capacitor – Rigol DP832A")
         f = ttk.Frame(w, style="Panel.TFrame", padding=12); f.pack(fill="both", expand=True)
-        left = ttk.Frame(f, style="Panel.TFrame", width=330); left.pack(side="left", fill="y")
+        left = ttk.Frame(f, style="Panel.TFrame", width=px(330)); left.pack(side="left", fill="y")
         self.v_c = tk.StringVar(value=f"{nominal * 1e6:g}" if nominal else "")
         self.v_r = tk.StringVar(value=f"{vr:g}" if vr else "")
         self.v_t = tk.StringVar(value=f"{vr:g}" if vr else "")
@@ -622,16 +646,16 @@ class ReformWindow:
         self.v_sim = tk.BooleanVar(value=app.rcfg["simulator"])
         ttk.Checkbutton(left, text="Simulator (no power supply)", variable=self.v_sim).pack(anchor="w", pady=4)
         rc = app.rcfg
-        ttk.Label(left, style="Dim.TLabel", justify="left", wraplength=310,
+        ttk.Label(left, style="Dim.TLabel", justify="left", wraplength=px(310),
                   text=f"{rc['channel']}: +{rc['dv']:g} V steps at max {rc['i_lim_ma']:g} mA; next step below {rc['i_step_ma']:g} mA; "
                        f"hold {rc['hold_min']:g} min. Change in Setup → Rigol DP832A.\n\n"
                        "This is a practical profile, not a standard procedure. The DP832A reads current too coarsely "
                        "for µA: the final current is an indication, not a leakage measurement.").pack(anchor="w", pady=6)
         self.b_start = ttk.Button(left, text="▶ Start", style="Accent.TButton", command=self.start); self.b_start.pack(fill="x", pady=2)
         self.b_stop = ttk.Button(left, text="■ Stop (output off)", command=self.stop, state="disabled"); self.b_stop.pack(fill="x", pady=2)
-        self.lbl = ttk.Label(left, text="Ready", style="Mid.TLabel", wraplength=310, justify="left"); self.lbl.pack(anchor="w", pady=8)
+        self.lbl = ttk.Label(left, text="Ready", style="Mid.TLabel", wraplength=px(310), justify="left"); self.lbl.pack(anchor="w", pady=8)
         self.b_meas = ttk.Button(left, text="Measure this part now…", command=self.measure, state="disabled"); self.b_meas.pack(fill="x", pady=2)
-        self.fig = Figure(figsize=(6, 4.5), dpi=96); self.can = FigureCanvasTkAgg(self.fig, master=f)
+        self.fig = Figure(figsize=(6, 4.5), dpi=px(96)); self.can = FigureCanvasTkAgg(self.fig, master=f)
         self.can.get_tk_widget().pack(side="left", fill="both", expand=True, padx=(10, 0))
         w.protocol("WM_DELETE_WINDOW", self.close); w.bind("<Escape>", lambda e: self.stop())
         self._plot(); app._center(w, 980, 540)

@@ -16,88 +16,15 @@ import hm8118_core as core
 from hm8118_core import fmt_si, fmt_uF, fmt_freq, fmt_ohm
 import hm8118_analysis as ana
 import reform_dp832 as reform
-from hm8118_ui import BIN_COLORS, C, UiExt
+from hm8118_theme import (C, FONT_B, FONT_MID, FONT_TBL, FONT_TBL_B, MONO, UI, UI_BIG, apply_theme, dark_title,
+                          enable_dpi, px)
+from hm8118_ui import BIN_COLORS, UiExt
 
-FONT = ("Segoe UI", 11)
-FONT_B = ("Segoe UI", 11, "bold")
-FONT_BIG = ("Segoe UI", 22, "bold")
-FONT_MID = ("Segoe UI", 14)
-FONT_TILE = ("Segoe UI", 34, "bold")
-MONO = ("Consolas", 11)
-FONT_TBL = ("Segoe UI", 10)
-FONT_TBL_B = ("Segoe UI", 10, "bold")
 FREQ_LABELS = [fmt_freq(f) for f in core.HM_FREQS]
 QUICK_FC = (100, 1e3, 10e3)               # C / D (C at 100 kHz is meaningless for electrolytics)
 QUICK_FE = (100, 1e3, 10e3, 100e3)        # ESR
 CAP_TYPES = {"General purpose": "general", "Low-ESR": "low_esr"}
 NO_V = "—"
-
-
-def apply_dark_theme(root):
-    root.configure(bg=C["bg"])
-    st = ttk.Style(root)
-    st.theme_use("clam")
-    st.configure(".", background=C["bg"], foreground=C["fg"], fieldbackground=C["field"], font=FONT,
-                 bordercolor=C["panel"], lightcolor=C["panel"], darkcolor=C["panel"], troughcolor=C["panel"],
-                 selectbackground=C["sel"], selectforeground="#fff", insertcolor=C["fg"])
-    st.configure("TFrame", background=C["bg"])
-    st.configure("Panel.TFrame", background=C["panel"])
-    st.configure("Tile.TFrame", background=C["tile"])
-    st.configure("TLabel", background=C["bg"], foreground=C["fg"])
-    st.configure("Panel.TLabel", background=C["panel"])
-    st.configure("Dim.TLabel", foreground=C["dim"], background=C["panel"])
-    st.configure("Hint.TLabel", foreground=C["dim"], background=C["panel"], font=("Segoe UI", 9))
-    st.configure("Sect.TButton", anchor="w", font=FONT_B, padding=(8, 5), foreground=C["accent"])
-    st.configure("BigRes.TLabel", font=("Segoe UI", 22, "bold"), background=C["tile"])
-    st.configure("H.TLabel", font=("Segoe UI", 12, "bold"), foreground=C["accent"], background=C["panel"])
-    st.configure("Big.TLabel", font=FONT_BIG, background=C["panel"])
-    st.configure("Mid.TLabel", font=FONT_MID, background=C["panel"])
-    st.configure("TileName.TLabel", font=("Segoe UI", 12, "bold"), foreground=C["dim"], background=C["tile"])
-    st.configure("TileVal.TLabel", font=FONT_TILE, foreground=C["fg"], background=C["tile"])
-    st.configure("TileUnit.TLabel", font=("Segoe UI", 20, "bold"), foreground=C["dim"], background=C["tile"])
-    st.configure("TileSub.TLabel", font=("Segoe UI", 12), foreground=C["dim"], background=C["tile"])
-    st.configure("Grid.TLabel", font=("Consolas", 12), background=C["tile"], foreground=C["fg"])
-    st.configure("GridDim.TLabel", font=("Segoe UI", 10), background=C["tile"], foreground=C["dim"])
-    st.configure("GridH.TLabel", font=FONT_B, background=C["tile"], foreground=C["accent"])
-    st.configure("TLabelframe", background=C["panel"], bordercolor=C["field"])
-    st.configure("TLabelframe.Label", background=C["panel"], foreground=C["accent"], font=FONT_B)
-    st.configure("TButton", background=C["field"], foreground=C["fg"], padding=(10, 5), borderwidth=0)
-    st.map("TButton", background=[("active", "#4a4d55"), ("disabled", C["panel"])],
-           foreground=[("disabled", "#666")])
-    st.configure("Step.TButton", padding=(6, 3), font=("Segoe UI", 12, "bold"))
-    st.configure("Quick.TButton", padding=(2, 5), font=("Segoe UI", 10, "bold"))
-    st.configure("Accent.TButton", background="#0277bd", foreground="#fff", font=FONT_B, padding=(12, 8))
-    st.map("Accent.TButton", background=[("active", "#0288d1"), ("disabled", "#37474f")])
-    st.configure("Pause.TButton", background="#ef6c00", foreground="#fff", font=FONT_B, padding=(12, 8))
-    st.map("Pause.TButton", background=[("active", "#f57c00")])
-    st.configure("Toggle.TButton", background=C["field"], foreground=C["fg"], font=FONT_B, padding=(10, 6))
-    st.configure("ToggleOn.TButton", background="#2e7d32", foreground="#fff", font=FONT_B, padding=(10, 6))
-    st.map("ToggleOn.TButton", background=[("active", "#388e3c")])
-    st.configure("TCheckbutton", background=C["panel"], foreground=C["fg"])
-    st.map("TCheckbutton", background=[("active", C["panel"])], indicatorcolor=[("selected", C["accent"]), ("!selected", C["field"])])
-    st.configure("TRadiobutton", background=C["panel"], foreground=C["fg"])
-    st.map("TRadiobutton", background=[("active", C["panel"])], indicatorcolor=[("selected", C["accent"]), ("!selected", C["field"])])
-    st.configure("TEntry", fieldbackground=C["field"], foreground=C["fg"], padding=4)
-    st.configure("TCombobox", fieldbackground=C["field"], foreground=C["fg"], background=C["field"],
-                 arrowcolor=C["fg"], padding=4)
-    st.map("TCombobox", fieldbackground=[("readonly", C["field"])], foreground=[("readonly", C["fg"])],
-           selectbackground=[("readonly", C["field"])])
-    root.option_add("*TCombobox*Listbox.background", C["field"])
-    root.option_add("*TCombobox*Listbox.foreground", C["fg"])
-    root.option_add("*TCombobox*Listbox.font", FONT)
-    root.option_add("*TCombobox*Listbox.selectBackground", C["sel"])
-    st.configure("TNotebook", background=C["bg"], borderwidth=0)
-    st.configure("TNotebook.Tab", background=C["panel"], foreground=C["dim"], padding=(16, 7), font=FONT_B)
-    st.map("TNotebook.Tab", background=[("selected", C["field"])], foreground=[("selected", C["accent"])])
-    st.configure("Treeview", background=C["panel"], fieldbackground=C["panel"], foreground=C["fg"],
-                 rowheight=26, font=FONT)
-    st.configure("Treeview.Heading", background=C["field"], foreground=C["fg"], font=FONT_B)
-    st.configure("Batch.Treeview", background=C["panel"], fieldbackground=C["panel"], foreground=C["fg"],
-                 rowheight=20, font=FONT_TBL)
-    st.configure("Batch.Treeview.Heading", background=C["field"], foreground=C["fg"], font=FONT_TBL_B, padding=(2, 2))
-    st.map("Treeview", background=[("selected", C["sel"])])
-    st.configure("Vertical.TScrollbar", background=C["field"], arrowcolor=C["fg"])
-    st.configure("Horizontal.TProgressbar", background=C["accent"], troughcolor=C["panel"])
 
 
 def text_widget(parent, **kw):
@@ -113,12 +40,17 @@ class App(UiExt, tk.Tk):
     CAP_TYPES = CAP_TYPES
 
     def __init__(self):
+        enable_dpi()
         super().__init__()
-        self.title(f"HM8118 LCR — capacitor tester   v{core.APP_VERSION}   ·   {core.APP_AUTHOR}")
-        self.geometry("1500x920")
-        self.minsize(1100, 720)
-        apply_dark_theme(self)
         self.cfg = core.load_config()
+        apply_theme(self, self.cfg.get("theme", "dark"), self.cfg.get("ui_zoom", 1.0))
+        self.title(f"HM8118 LCR — capacitor tester   v{core.APP_VERSION}   ·   {core.APP_AUTHOR}")
+        try:  # at 125 % and more the design size can be larger than the screen
+            sw, sh = int(self.winfo_screenwidth()), int(self.winfo_screenheight()) - px(70)
+        except (TypeError, ValueError):  # headless tests
+            sw, sh = px(1500), px(920)
+        self.geometry(f"{min(px(1500), sw)}x{min(px(920), sh)}")
+        self.minsize(min(px(1100), sw), min(px(720), sh))
         self.ev = self.cfg["eval"]
         try:
             self.ref = core.Reference()
@@ -253,26 +185,24 @@ class App(UiExt, tk.Tk):
 
     # ---------------------------------------------------------------- layout
     def _build(self):
-        top = ttk.Frame(self, style="Panel.TFrame", padding=(10, 6))
+        top = ttk.Frame(self, padding=(px(14), px(8), px(10), px(4)))
         top.pack(side="top", fill="x")
-        self.conn_dot = tk.Label(top, text="●", font=("Segoe UI", 16), bg=C["panel"], fg=C["reject"])
+        self.conn_dot = tk.Label(top, text="●", font=(UI, 12), bg=C["bg"], fg=C["reject"])
         self.conn_dot.pack(side="left")
-        self.conn_lbl = ttk.Label(top, text="Disconnected", style="Panel.TLabel", font=FONT_B)
-        self.conn_lbl.pack(side="left", padx=(4, 20))
-        ttk.Label(top, text="⚠ Discharge capacitors before connecting", style="Panel.TLabel",
-                  foreground=C["warn"], font=FONT_B).pack(side="right", padx=(10, 10))
-        ttk.Label(top, text=f"v{core.APP_VERSION} · {core.APP_AUTHOR}", style="Dim.TLabel").pack(side="right", padx=(10, 2))
-        ttk.Button(top, text="⚙ Setup", command=lambda: self.show_drawer(None)).pack(side="right", padx=3)
-        ttk.Button(top, text="\U0001F4C4 HTML report", command=self.make_report).pack(side="right", padx=3)
-        ttk.Button(top, text="Load session", command=self.load_session).pack(side="right", padx=3)
-        ttk.Button(top, text="Save session", command=self.save_session).pack(side="right", padx=3)
-        # second row: Stop and progress first, so that a long status text never pushes them out
-        row = ttk.Frame(self, style="Panel.TFrame", padding=(14, 0, 10, 6)); row.pack(side="top", fill="x")
+        self.conn_lbl = ttk.Label(top, text="Disconnected", font=FONT_B)
+        self.conn_lbl.pack(side="left", padx=(px(6), px(20)))
+        ttk.Button(top, text="⚙ Setup", command=lambda: self.show_drawer(None)).pack(side="right", padx=px(3))
+        ttk.Button(top, text="HTML report", command=self.make_report).pack(side="right", padx=px(3))
+        ttk.Button(top, text="Load session", command=self.load_session).pack(side="right", padx=px(3))
+        ttk.Button(top, text="Save session", command=self.save_session).pack(side="right", padx=px(3))
+        ttk.Label(top, text="⚠ Discharge capacitors before connecting", foreground=C["warn"]).pack(side="right", padx=px(16))
+        # status bar at the bottom: Stop and progress first, so that a long status text never pushes them out
+        row = ttk.Frame(self, padding=(px(16), px(2), px(10), px(8))); row.pack(side="bottom", fill="x")
         self.btn_stop = ttk.Button(row, text="■ Stop (Esc)", command=self.stop_all, state="disabled")
-        self.btn_stop.pack(side="right", padx=3)
-        self.prog = ttk.Progressbar(row, length=260, mode="determinate")
-        self.prog.pack(side="right", padx=10)
-        self.status_lbl = ttk.Label(row, text="", style="Panel.TLabel")
+        self.btn_stop.pack(side="right", padx=px(3))
+        self.prog = ttk.Progressbar(row, length=px(260), mode="determinate")
+        self.prog.pack(side="right", padx=px(12))
+        self.status_lbl = ttk.Label(row, text="")
         self.status_lbl.pack(side="left", fill="x", expand=True)
 
         # shared capacitor description (meter + batch)
@@ -286,9 +216,9 @@ class App(UiExt, tk.Tk):
         self.body = ttk.Frame(self)
         self.body.pack(fill="both", expand=True)
         self.nb = ttk.Notebook(self.body)
-        self.nb.pack(side="left", fill="both", expand=True, padx=6, pady=6)
+        self.nb.pack(side="left", fill="both", expand=True, padx=px(10), pady=(px(4), px(6)))
         # Setup drawer slides OVER the content (place), it does not push the tabs aside
-        self.drawer = ttk.Frame(self.body, style="Panel.TFrame", padding=10)
+        self.drawer = ttk.Frame(self.body, style="HMCard.TFrame", padding=px(12))
         self._drawer_on = False
         self._build_drawer(self.drawer)
         self._tab_rlc()
@@ -330,7 +260,7 @@ class App(UiExt, tk.Tk):
         if show is None:
             show = not vis
         if show and not vis:
-            self.drawer.place(relx=1.0, rely=0.0, anchor="ne", relheight=1.0, width=420)
+            self.drawer.place(relx=1.0, rely=0.0, anchor="ne", relheight=1.0, width=px(430))
             self.drawer.lift()
             self._drawer_on = True
         elif not show and vis:
@@ -541,8 +471,8 @@ class App(UiExt, tk.Tk):
     def _tab_rlc(self):
         t = ttk.Frame(self.nb)
         self.nb.add(t, text="C / ESR meter")
-        left = ttk.Frame(t, style="Panel.TFrame", padding=10, width=340)
-        left.pack(side="left", fill="y", padx=(0, 6)); left.pack_propagate(False)
+        left = ttk.Frame(t, style="HMCard.TFrame", padding=px(12), width=px(344))
+        left.pack(side="left", fill="y", padx=(0, px(10)), pady=(px(8), 0)); left.pack_propagate(False)
         ttk.Label(left, text="Test frequencies", style="H.TLabel").pack(anchor="w")
         self.v_same = tk.BooleanVar(value=self.cfg.get("meter_mode", "dual") == "single")
         self.cb_fc = self._freq_row(left, "C, D", self.v_fc, QUICK_FC)
@@ -571,15 +501,15 @@ class App(UiExt, tk.Tk):
         ttk.Button(rb, text="Clear REF", command=self.rlc_clearref).pack(side="left", expand=True, fill="x", padx=1)
         self.lbl_rref = ttk.Label(left, text="", style="Dim.TLabel"); self.lbl_rref.pack(anchor="w", pady=4)
         # ---- right side: readout
-        right = ttk.Frame(t, style="Panel.TFrame", padding=12); right.pack(side="left", fill="both", expand=True)
-        self.lbl_rstate = ttk.Label(right, text="Press Measure (F5) or start Continuous", style="Panel.TLabel",
-                                    font=("Segoe UI", 16, "bold"), foreground=C["dim"])
+        right = ttk.Frame(t); right.pack(side="left", fill="both", expand=True, pady=(px(8), 0))
+        self.lbl_rstate = ttk.Label(right, text="Press Measure (F5) or start Continuous",
+                                    font=(UI_BIG, 14, "bold"), foreground=C["dim"])
         self.lbl_rstate.pack(anchor="w", pady=(0, 8))
-        tiles = ttk.Frame(right, style="Panel.TFrame"); tiles.pack(fill="x")
+        tiles = ttk.Frame(right); tiles.pack(fill="x")
         self.tiles = {}
         for i, key in enumerate(("C", "ESR", "D")):
-            tf = ttk.Frame(tiles, style="Tile.TFrame", padding=(14, 8))
-            tf.grid(row=0, column=i, sticky="nsew", padx=4)
+            tf = ttk.Frame(tiles, style="HMTileCard.TFrame", padding=(px(16), px(10)))
+            tf.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else px(5), 0 if i == 2 else px(5)))
             tiles.columnconfigure(i, weight=1, uniform="tile")
             name = ttk.Label(tf, text="", style="TileName.TLabel"); name.pack(anchor="w")
             vr_ = ttk.Frame(tf, style="Tile.TFrame"); vr_.pack(anchor="w")
@@ -588,10 +518,10 @@ class App(UiExt, tk.Tk):
             unit.pack(side="left", anchor="s", padx=(6, 0), pady=(0, 8))
             sub = ttk.Label(tf, text=" ", style="TileSub.TLabel"); sub.pack(anchor="w")
             self.tiles[key] = (val, sub, name, unit)
-        self.lbl_rdev = ttk.Label(right, text="", font=("Segoe UI", 14), style="Panel.TLabel", foreground=C["warn"])
+        self.lbl_rdev = ttk.Label(right, text="", font=FONT_MID, foreground=C["warn"])
         self.lbl_rdev.pack(anchor="w", pady=(6, 0))
         # ---- all parameters, one column per test frequency
-        gf = ttk.Frame(right, style="Tile.TFrame", padding=(14, 8)); gf.pack(fill="x", pady=8, padx=4)
+        gf = ttk.Frame(right, style="HMTileCard.TFrame", padding=(px(16), px(10))); gf.pack(fill="x", pady=px(8))
         ttk.Label(gf, text="All parameters (calculated from the same impedance readings)", style="TileName.TLabel").grid(
             row=0, column=0, columnspan=4, sticky="w", pady=(0, 4))
         ttk.Label(gf, text="Parameter", style="GridH.TLabel").grid(row=1, column=0, sticky="w")
@@ -608,6 +538,7 @@ class App(UiExt, tk.Tk):
             self.grid_lbl[k] = (a, b)
         gf.columnconfigure(3, weight=1)
         # ---- reading log
+        right = ttk.Frame(right, style="HMCard.TFrame", padding=px(12)); right.pack(fill="both", expand=True)
         lh = ttk.Frame(right, style="Panel.TFrame"); lh.pack(fill="x", pady=(8, 2))
         ttk.Label(lh, text="Reading log", style="H.TLabel").pack(side="left")
         ttk.Button(lh, text="Clear", command=self.rlc_clearlog).pack(side="right", padx=2)
@@ -623,7 +554,7 @@ class App(UiExt, tk.Tk):
         widths = (80, 130, 110, 100, 80, 100, 80, 200)
         self.rlc_tree = ttk.Treeview(self.log_area, columns=cols, show="headings", height=6)
         for c_, h, w in zip(cols, heads, widths):
-            self.rlc_tree.heading(c_, text=h); self.rlc_tree.column(c_, width=w, anchor="w" if c_ == "note" else "e")
+            self.rlc_tree.heading(c_, text=h); self.rlc_tree.column(c_, width=px(w), anchor="w" if c_ == "note" else "e")
         self.bind("<KeyPress-l>", lambda e: self.rlc_logit() if self._tab() == 0 and
                   not isinstance(e.widget, (tk.Entry, ttk.Entry, ttk.Combobox, tk.Text)) else None)
         self._rlc_log_refresh()
@@ -952,8 +883,8 @@ class App(UiExt, tk.Tk):
     def _tab_batch(self):
         t = ttk.Frame(self.nb)
         self.nb.add(t, text="Capacitor batch")
-        left = ttk.Frame(t, style="Panel.TFrame", padding=10, width=340)
-        left.pack(side="left", fill="y", padx=(0, 6)); left.pack_propagate(False)
+        left = ttk.Frame(t, style="HMCard.TFrame", padding=px(12), width=px(344))
+        left.pack(side="left", fill="y", padx=(0, px(10)), pady=(px(8), 0)); left.pack_propagate(False)
         ttk.Label(left, text="Batch", style="H.TLabel").pack(anchor="w")
         self.v_bname = tk.StringVar(value=self.batch["name"])
         self.cb_batch = self._row(left, "Name", lambda f: ttk.Combobox(f, textvariable=self.v_bname, width=16), lw=12)
@@ -976,9 +907,9 @@ class App(UiExt, tk.Tk):
         self.btn_meas = ttk.Button(left, text="▶  MEASURE  (Space / F5)", style="Accent.TButton", command=self.measure_next)
         self.btn_meas.pack(fill="x", pady=(8, 3))
         rb = ttk.Frame(left, style="Panel.TFrame"); rb.pack(fill="x")
-        ttk.Button(rb, text="Re-measure sel.", command=self.remeasure).pack(side="left", expand=True, fill="x", padx=1)
-        ttk.Button(rb, text="Delete sel. (Del)", command=self.delete_sel).pack(side="left", expand=True, fill="x", padx=1)
-        ttk.Button(left, text="Clear batch", command=self.clear_batch).pack(fill="x", pady=2)
+        ttk.Button(rb, text="Re-measure", command=self.remeasure).pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(rb, text="Delete", command=self.delete_sel).pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(rb, text="Clear all", command=self.clear_batch).pack(side="left", expand=True, fill="x", padx=1)
 
         self.v_autonext = tk.BooleanVar(value=False)
         ttk.Checkbutton(left, text="Auto-measure when part inserted", variable=self.v_autonext,
@@ -986,26 +917,22 @@ class App(UiExt, tk.Tk):
         self.lbl_det = ttk.Label(left, text="", style="Panel.TLabel", font=FONT_B); self.lbl_det.pack(anchor="w")
         self.lbl_detz = ttk.Label(left, text="", style="Dim.TLabel"); self.lbl_detz.pack(anchor="w")
 
-        self.btn_addref = ttk.Button(left, text="Add batch median to ESR reference", command=self.add_median_ref)
-        self.btn_addref.pack(fill="x", pady=(6, 2))
-        self.v_band = tk.BooleanVar(value=self.ev.get("show_band", True))
-        ttk.Checkbutton(left, text="Show tolerance band", variable=self.v_band, command=self.apply_eval).pack(anchor="w")
-        self.lbl_last_why = ttk.Label(left, text="", style="Panel.TLabel", justify="left", wraplength=310,
-                                      font=("Segoe UI", 10)); self.lbl_last_why.pack(anchor="w", pady=(2, 0))
-        self.lbl_sum = ttk.Label(left, text="", style="Dim.TLabel", justify="left"); self.lbl_sum.pack(anchor="w", pady=6)
+        self.lbl_last_why = ttk.Label(left, text="", style="Panel.TLabel", justify="left", wraplength=px(310),
+                                      font=FONT_TBL); self.lbl_last_why.pack(anchor="w", pady=(2, 0))
 
-        right = ttk.Frame(t); right.pack(side="left", fill="both", expand=True)
+        right = ttk.Frame(t); right.pack(side="left", fill="both", expand=True, pady=(px(8), 0))
         self.build_batch_bar(right)
         pw = self.pw = ttk.PanedWindow(right, orient="vertical"); pw.pack(fill="both", expand=True)
-        pf = ttk.Frame(pw); pw.add(pf, weight=3)
-        self.fig_b = Figure(figsize=(9, 6), dpi=96)
+        pf = ttk.Frame(pw, style="HMCard.TFrame", padding=px(8)); pw.add(pf, weight=3)
+        self.fig_b = Figure(figsize=(9, 6), dpi=px(96))
         self.can_b = FigureCanvasTkAgg(self.fig_b, master=pf)
         self.can_b.get_tk_widget().pack(fill="both", expand=True)
-        tf = ttk.Frame(pw); pw.add(tf, weight=2)
+        tf = ttk.Frame(pw, style="HMCard.TFrame", padding=px(8)); pw.add(tf, weight=2)
         cols = ("id", "status", "C", "dev", "D", "ref", "ESR", "cat", "med", "Z", "score", "bin", "reasons", "note")
         heads = ("ID", "Status", "C [µF]", "ΔC %", "D", "tanδ/spec", "ESR [Ω]", "ESR/ref", "ESR/med", "|Z| [Ω]", "Score", "Bin", "Reasons", "Note")
         self._bcols, self._bheads = cols, heads
         self.tree = ttk.Treeview(tf, columns=cols, show="headings", selectmode="extended", style="Batch.Treeview")
+        self.lbl_sum = ttk.Label(tf, text="", style="Dim.TLabel"); self.lbl_sum.pack(side="bottom", anchor="w", pady=(px(4), 0))
         for c_, h in zip(cols, heads):
             self.tree.heading(c_, text=h, command=lambda c_=c_: self.sort_by(c_))
             self.tree.column(c_, width=60, minwidth=30, stretch=c_ in ("reasons", "note"),
@@ -1121,8 +1048,7 @@ class App(UiExt, tk.Tk):
             if b["name"] == name:
                 self.batch = b; self.batch_to_ui(); return
 
-    def _measure_part(self, b, new_dut=True):
-        avg = max(1, int(self.v_avg.get() or 1))
+    def _measure_part(self, b, avg, new_dut=True):
         if new_dut:
             self.inst.new_dut(b["nominal"])
         pc, i1 = self.inst.stable_measure(b["f_c"], avg)
@@ -1150,11 +1076,12 @@ class App(UiExt, tk.Tk):
         b = self.batch
         pid = item_id or self.v_nextid.get().strip() or str(len(b["items"]) + 1)
         note = self.v_note.get() or ""
+        avg = max(1, int(self.v_avg.get() or 1))
 
         def job():
             self.ui(self.status, f"{'Re-measuring' if item_id else 'Measuring'} #{pid}…", C["accent"])
             try:
-                r = self._measure_part(b)
+                r = self._measure_part(b, avg)
             finally:
                 self.inst.park(b["f_c"])
             r.update(id=pid, note=note)
@@ -1189,7 +1116,7 @@ class App(UiExt, tk.Tk):
         self.lbl_last.configure(text=f"C {fmt_uF(r['C'], 4)}{dv}   ESR {fmt_ohm(r['ESR'], digits=4)}")
         bn = ana.bin_of(r, self.cfg["bins"])
         k = int(bn[3:]) - 1 if bn[3:].isdigit() else 0
-        self.lbl_last_bin.configure(text=bn if bn != "—" else "", foreground=BIN_COLORS[min(k, len(BIN_COLORS) - 1)])
+        self.lbl_last_bin.configure(text=bn if bn != "—" else "", foreground=C[BIN_COLORS[min(k, len(BIN_COLORS) - 1)]])
         self.beep(st)
         self.lbl_last_why.configure(text="\n".join(["• " + x for x in r.get("reasons", "").split("; ") if x]
                                                   + ["ⓘ " + x for x in r.get("info", "").split("; ") if x]),
@@ -1245,7 +1172,7 @@ class App(UiExt, tk.Tk):
             if (not self._confirm_desc() or not self.read_batch_params(need_nominal=True)
                     or (self.inst and not self.discharge_ok())):
                 self.v_autonext.set(False); self._auto_on = False; return
-            if not self.run_job(self._auto_job, done=self._auto_end, name="Auto-measure", long="bar"):
+            if not self.run_job(self._auto_job, max(1, int(self.v_avg.get() or 1)), done=self._auto_end, name="Auto-measure", long="bar"):
                 self.v_autonext.set(False)
         else:
             self.stop_flag.set()
@@ -1267,7 +1194,7 @@ class App(UiExt, tk.Tk):
             return "part"
         return "other"
 
-    def _auto_job(self):
+    def _auto_job(self, avg):
         """v0.10: the batch is read again in every loop - a part always goes to the batch shown at that moment
         (v0.9 kept the batch from the start of auto-measure, so 'New batch' did not separate the results)."""
         sim = isinstance(self.inst, core.SimHM8118)
@@ -1286,7 +1213,7 @@ class App(UiExt, tk.Tk):
                             self.ui(self._auto_desc_stop); return
                         b = self.batch
                         try:
-                            r = self._measure_part(b, new_dut=False)
+                            r = self._measure_part(b, avg, new_dut=False)
                         except core.InstrumentError as e:
                             self.ui(self.status, core.user_error(e), C["warn"]); self.ui(self.log, f"auto-measure: {e}  raw: {self.inst.last_raw!r}"); stable = 0; continue
                         self.ui(self._auto_store, b, r)
@@ -1382,12 +1309,11 @@ class App(UiExt, tk.Tk):
         self.lbl_bref.configure(text="\n".join(ref) if ref else "Set Rated V for ESR ref and tanδ spec",
                                 foreground=C["warn"] if self._desc_pending else C["dim"])
         st = ana.batch_stats(b["items"], self.ev)
-        sig = fmt_ohm(st["ESR"]["std"]) if st["ESR"]["std"] else "—"
-        self.lbl_sum.configure(text=(f"n = {s['n']}:  OK {s['ok']}   WARN {s['warn']}   REJECT {s['reject']}\n"
-                                     f"C  median {fmt_uF(st['C']['median'], 4)}, σ {fmt_uF(st['C']['std'], 3) if st['C']['std'] else '—'}\n"
-                                     f"    {fmt_uF(st['C']['min'], 4)} … {fmt_uF(st['C']['max'], 4)}\n"
-                                     f"ESR  median {fmt_ohm(st['ESR']['median'], digits=4)}, σ {sig}\n"
-                                     f"    {fmt_ohm(st['ESR']['min'], digits=4)} … {fmt_ohm(st['ESR']['max'], digits=4)}") if s["n"] else "")
+        self.lbl_sum.configure(text=(f"n = {s['n']}:  OK {s['ok']}, WARN {s['warn']}, REJECT {s['reject']}   ·   "
+                                     f"C  median {fmt_uF(st['C']['median'], 4)}, σ {fmt_uF(st['C']['std'], 3) if st['C']['std'] else '—'}, "
+                                     f"{fmt_uF(st['C']['min'], 4)} … {fmt_uF(st['C']['max'], 4)}   ·   "
+                                     f"ESR  median {fmt_ohm(st['ESR']['median'], digits=4)}, σ {fmt_ohm(st['ESR']['std'], digits=3) if st['ESR']['std'] else '—'}, "
+                                     f"{fmt_ohm(st['ESR']['min'], digits=4)} … {fmt_ohm(st['ESR']['max'], digits=4)}") if s["n"] else "")
 
     def _fit_columns(self, rows):
         """Columns as wide as their numbers/header; Reasons and Note take the rest."""
@@ -1397,11 +1323,11 @@ class App(UiExt, tk.Tk):
         except Exception:
             return
         for k, (c_, h) in enumerate(zip(self._bcols, self._bheads)):
-            w = max([fh.measure(h)] + [fb.measure(str(r[k])) for r in rows]) + 14
+            w = max([fh.measure(h)] + [fb.measure(str(r[k])) for r in rows]) + px(16)
             if c_ == "reasons":
-                w = min(max(w, 160), 520)
+                w = min(max(w, px(160)), px(520))
             elif c_ == "note":
-                w = min(max(w, 80), 240)
+                w = min(max(w, px(80)), px(240))
             try:
                 self.tree.column(c_, width=w)
             except Exception:
@@ -1455,7 +1381,7 @@ class App(UiExt, tk.Tk):
                 self._b_text(kind, it), xy=(ev_.xdata, ev_.ydata), xytext=(-14 if right else 14, 10 if low else -10),
                 textcoords="offset points", ha="right" if right else "left", va="bottom" if low else "top",
                 fontsize=9, color=C["fg"], zorder=50, annotation_clip=False,
-                bbox=dict(boxstyle="round,pad=0.4", fc="#111316", ec=C["accent"], lw=0.8, alpha=0.96))
+                bbox=dict(boxstyle="round,pad=0.4", fc=C["field"], ec=C["accent"], lw=0.8, alpha=0.96))
         self.can_b.draw_idle()
 
     def _b_hover(self, ev_):
@@ -1498,8 +1424,8 @@ class App(UiExt, tk.Tk):
     def _tab_sweep(self):
         t = ttk.Frame(self.nb)
         self.nb.add(t, text="Sweeps")
-        left = ttk.Frame(t, style="Panel.TFrame", padding=10, width=340)
-        left.pack(side="left", fill="y", padx=(0, 6)); left.pack_propagate(False)
+        left = ttk.Frame(t, style="HMCard.TFrame", padding=px(12), width=px(344))
+        left.pack(side="left", fill="y", padx=(0, px(10)), pady=(px(8), 0)); left.pack_propagate(False)
         ttk.Label(left, text="Sweep type", style="H.TLabel").pack(anchor="w")
         self.v_skind = tk.StringVar(value="freq")
         self._sweep_epoch = 0
@@ -1540,11 +1466,11 @@ class App(UiExt, tk.Tk):
         pr = ttk.Frame(left, style="Panel.TFrame"); pr.pack(fill="x", pady=2)
         for lab, a, b in (("C/ESR", "Cs [µF]", "ESR [Ω]"), ("|Z|/θ", "|Z| [Ω]", "θ [°]"), ("D/Ls", "D", "Ls [H]")):
             ttk.Button(pr, text=lab, command=lambda a=a, b=b: self._plot_pair(a, b)).pack(side="left", expand=True, fill="x", padx=1)
-        ttk.Label(left, text="Analysis (last trace)", style="H.TLabel").pack(anchor="w", pady=(10, 0))
-        self.lbl_sw = ttk.Label(left, text="", style="Panel.TLabel", justify="left", font=MONO); self.lbl_sw.pack(anchor="w")
 
-        right = ttk.Frame(t); right.pack(side="left", fill="both", expand=True)
-        self.fig_s = Figure(figsize=(9, 7), dpi=96)
+        right = ttk.Frame(t, style="HMCard.TFrame", padding=px(8)); right.pack(side="left", fill="both", expand=True, pady=(px(8), 0))
+        self.lbl_sw = ttk.Label(right, text="", style="Panel.TLabel", justify="left", font=MONO)  # analysis of the last trace
+        self.lbl_sw.pack(side="bottom", anchor="w", padx=px(10), pady=(px(4), px(4)))
+        self.fig_s = Figure(figsize=(9, 7), dpi=px(96))
         self.can_s = FigureCanvasTkAgg(self.fig_s, master=right)
         self.can_s.get_tk_widget().pack(fill="both", expand=True)
         self.redraw_sweep()
@@ -1562,11 +1488,11 @@ class App(UiExt, tk.Tk):
             self._sweep_count()
         else:
             if k == "level":
-                ttk.Label(o, style="Dim.TLabel", justify="left", wraplength=300,
+                ttk.Label(o, style="Dim.TLabel", justify="left", wraplength=px(300),
                           text="C and ESR vs. measuring voltage. Jumps or scatter = poor contact or damaged part. "
                                "Band on the plot: ±1 % around the median.").pack(anchor="w", pady=(0, 4))
             elif k == "bias":
-                ttk.Label(o, style="Dim.TLabel", justify="left", wraplength=300,
+                ttk.Label(o, style="Dim.TLabel", justify="left", wraplength=px(300),
                           text="C vs. internal DC bias. Mind polarity: + to the HIGH side.").pack(anchor="w", pady=(0, 4))
             else:
                 self._row(o, "Interval [s]", lambda f: ttk.Entry(f, textvariable=self.v_tint, width=8), lw=11)
@@ -1615,6 +1541,7 @@ class App(UiExt, tk.Tk):
         interval = max(0.2, float(self.v_tint.get() or 1))
         avg = max(1, int(self.v_avg.get() or 1))
         tr["epoch"] = self._sweep_epoch
+        level0 = float(self.cfg.get("level_v", 1.0))
         bias_settle = float(self.cfg.get("bias_settle_s", 1.5))
         self.traces.append(tr)
 
@@ -1654,7 +1581,7 @@ class App(UiExt, tk.Tk):
             finally:
                 self.inst._set("rate", self.cfg.get("rate", 1), wait=False)
                 if k == "level":
-                    self.inst.set_level(float(self.v_level.get() or 1))
+                    self.inst.set_level(level0)
                 elif k == "bias":
                     self.inst.set_bias(0)
                 try:
@@ -1704,9 +1631,17 @@ class App(UiExt, tk.Tk):
         core.draw_sweep(self.fig_s, tk_, self.v_ptop.get(), self.v_pbot.get(), x_log=self.cfg.get("x_log", True),
                         xkind=self.v_skind.get(), band_pct=1.0 if self.v_skind.get() == "level" else None, ref=ref)
         self.can_s.draw_idle()
-        self.lbl_sw.configure(text=core.sweep_summary(tk_[-1], ref) if tk_ else "")
+        self.lbl_sw.configure(text=self._in_columns(core.sweep_summary(tk_[-1], ref)) if tk_ else "")
         r = self.sweep_ref.get(self.v_skind.get())
         self.lbl_sref.configure(text=f"REF: {r['name']}" if r else "REF: none (measure a good part, then ★)")
+
+    @staticmethod
+    def _in_columns(text, rows=4):
+        """Lines of the analysis side by side (4 rows), so that they fit under the plot."""
+        ls = text.split("\n")
+        cols = [ls[k:k + rows] for k in range(0, len(ls), rows)]
+        w = [max(map(len, c)) + 4 for c in cols]
+        return "\n".join("".join(c[k].ljust(n) for c, n in zip(cols, w) if k < len(c)).rstrip() for k in range(len(cols[0])))
 
     def _sweep_ref_shown(self):
         return self.sweep_ref.get(self.v_skind.get()) if self.v_showref.get() else None
@@ -1746,7 +1681,7 @@ class App(UiExt, tk.Tk):
         w.transient(self)
         fr = ttk.Frame(w, style="Panel.TFrame", padding=16); fr.pack(fill="both", expand=True)
         ttk.Label(fr, text="Open / Short calibration (recommended)", style="H.TLabel").pack(anchor="w")
-        ttk.Label(fr, style="Panel.TLabel", justify="left", wraplength=520,
+        ttk.Label(fr, style="Panel.TLabel", justify="left", wraplength=px(520),
                   text="Removes the influence of the test leads/clips. Do it after power-on and whenever you change leads. "
                        "The wizard watches the clips and starts each step by itself when the condition is stable. "
                        "No test frequency has to be chosen. Keep the leads in the same position as when measuring. "
@@ -1839,6 +1774,8 @@ class App(UiExt, tk.Tk):
 
     def _center(self, win, w, h):
         """Place a window in the middle of the screen."""
+        w, h = px(w), px(h)
+        dark_title(win)
         try:
             win.update_idletasks()
             x = max(0, (int(win.winfo_screenwidth()) - w) // 2)
@@ -1890,20 +1827,21 @@ class App(UiExt, tk.Tk):
                 self._cal_offered = True
                 self.after(900, self.open_cal_wizard)
         else:
-            self.conn_dot.configure(fg=C["reject"]); self.conn_lbl.configure(text="Disconnected")
+            self.conn_dot.configure(fg=C["dim"]); self.conn_lbl.configure(text="Disconnected")
 
     def connect(self):
         self.disconnect(); self._save_conn(); self.apply_meas(send=False)
-        dev = self._port_dev()
+        # Tk variables are read here, never in the worker thread
+        dev, sim, baud = self._port_dev(), bool(self.v_sim.get()), int(self.v_baud.get())
 
         def job():
-            if self.v_sim.get():
+            if sim:
                 inst = core.SimHM8118(self.cfg)
             else:
                 if not dev:
                     raise core.InstrumentError("No port selected – select one or press Auto-detect")
                 self.ui(self.status, f"Connecting {dev}…", C["accent"])
-                inst = core.SerialHM8118(self.cfg, dev, int(self.v_baud.get()))
+                inst = core.SerialHM8118(self.cfg, dev, baud)
             inst.apply_setup()  # sends CIRC (SER), level, rate, bias off
             inst.park(fc)
             self.ui(self._connected, inst)

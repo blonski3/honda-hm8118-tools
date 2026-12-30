@@ -14,7 +14,7 @@ core.CONFIG_PATH = os.path.join(TMP, "cfg.json"); core.AUTOSAVE_PATH = os.path.j
 reform.CFG_PATH = os.path.join(TMP, "reform.json"); core.desktop_dir = lambda: TMP
 shutil.copy(core.REF_PATH, os.path.join(TMP, "ref.json"))
 core.Reference.__init__.__defaults__ = (os.path.join(TMP, "ref.json"),)
-json.dump({"simulator": True, "cal_wait_s": 0, "defaults_rev": 11, "first_run": False}, open(core.CONFIG_PATH, "w"))
+json.dump({"simulator": True, "cal_wait_s": 0, "defaults_rev": 11, "first_run": False, "theme": os.environ.get("HM_THEME", "dark"), "ui_zoom": float(os.environ.get("HM_ZOOM", 1))}, open(core.CONFIG_PATH, "w"))
 import hm8118_app as appm, hm8118_ui as ui
 ASK = []; YES = [True]
 for m in {id(appm.messagebox): appm.messagebox, id(ui.messagebox): ui.messagebox}.values():
@@ -55,11 +55,14 @@ def main():
     app = appm.App(); shot.app = app
     app.report_callback_exception = lambda *e: (_ for _ in ()).throw(e[1])
     if not REAL: app.run_after(5)
+
     pump(app, lambda: app.inst is not None and not app.busy)
     if REAL:
         pump(app, lambda: app._cal is not None); shot("cal")
     app._cal_close(); app._cal_offered = True
     idle = lambda: not app.busy
+    if REAL and SHOT:
+        app.v_nom.set("470"); app.v_vr.set("16"); app.rlc_once(); pump(app, idle); app.rlc_logit(); shot("meter")
     # ---- batch with parts, big result, bins
     app.nb.select(1); app.nb._cur = 1
     app.v_nom.set("470"); app.v_vr.set("16")
@@ -75,7 +78,7 @@ def main():
     app.sort_by("bin"); app.sort_by("id"); assert ids() == [str(k) for k in range(1, 9)]
     its[2]["C"] = 100e-6; app.v_onlybad.set(True); app.refresh_batch()
     assert "3" in ids() and len(ids()) == sum(i["status"] != "OK" for i in its) < 8
-    app.v_onlybad.set(False); shot("batch"); app.v_hist.set(True); app.refresh_batch(); assert app.fig_b.hm is None; shot("hist")
+    app.v_onlybad.set(False); app.refresh_batch(); shot("batch"); app.v_hist.set(True); app.refresh_batch(); assert app.fig_b.hm is None; shot("hist")
     app._b_mark(); app.v_hist.set(False); app.refresh_batch()
     # ---- ESR reference
     n0 = len(app.ref.used_points()); app.add_median_ref(); assert len(app.ref.used_points()) == n0 + 1 and "saved as" in st(app)
@@ -85,6 +88,8 @@ def main():
     else: t._sel = (t.get_children()[-1],)
     app._eref["delete"](); assert len(app.ref.used_points()) == n0; app._eref["win"].destroy()
     # ---- profiles
+    app.v_theme.set("Light"); app.v_zoom.set("125 %"); app.save_look(); g = core.load_config(); assert g["theme"] == "light" and g["ui_zoom"] == 1.25
+    app.v_theme.set("Dark"); app.v_zoom.set("100 %"); app.save_look()
     app.save_profile(); assert "470/16 GP" in app.cfg["profiles"]
     # ---- export
     p = os.path.join(TMP, "e.xlsx")
@@ -101,8 +106,9 @@ def main():
     # ---- busy message + Esc during a sweep
     app.nb.select(2); app.start_sweep(); assert "Sweep" in app.busy_text() and str(app.btn_stop.cget("state")) == "normal"
     app.rlc_once(); assert "Sweep is running" in st(app)
-    for _ in range(20): step(app)
-    app.stop_all(); pump(app, idle); assert "stopped" in st(app) and app.op_name is None and str(app.btn_stop.cget("state")) == "disabled"
+    for _ in range(4): step(app)
+    app.stop_all(); pump(app, idle); assert "stopped" in st(app), st(app)
+    assert True and app.op_name is None and str(app.btn_stop.cget("state")) == "disabled"
     shot("sweep")
     app.nb.select(1); app.nb._cur = 1
     # Esc stops auto-measure

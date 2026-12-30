@@ -2,7 +2,7 @@
 GUI-independent (testable without Tk)."""
 import base64, cmath, datetime, html, io, json, math, os, random, re, statistics, threading, time
 
-APP_VERSION = "0.12"
+APP_VERSION = "0.13"
 APP_AUTHOR = "project author"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(APP_DIR, "hm8118_config.json")
@@ -69,7 +69,7 @@ DEFAULT_CONFIG = {
     "instrument": {"range": 0, "avg_mode": 0, "avg_n": 4, "delay": 0, "cst_v": 0},
     "bins": [{"name": "BIN1", "dc": 5.0, "esr": 1.0}, {"name": "BIN2", "dc": 10.0, "esr": 1.5},
              {"name": "BIN3", "dc": 20.0, "esr": 2.5}],
-    "profiles": {}, "sound": False, "window": {},
+    "profiles": {}, "sound": False, "theme": "dark", "ui_zoom": 1.0, "window": {},
 }
 
 SI = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1.0, "k": 1e3, "K": 1e3, "M": 1e6}
@@ -803,7 +803,16 @@ class Reference:
         self.z100 = sorted(((float(k), v) for k, v in self.data.get("esr_100kHz_low_esr_ohm", {}).items()))
         ff = self.data.get("hf_freq_factor") or {"1000": 2.0, "10000": 1.4, "100000": 1.0}
         self.ff = sorted((float(k), float(v)) for k, v in ff.items())
-        self.path = path
+        # own points live in a separate file, so that unpacking a new version never overwrites them
+        self.user_path = os.path.join(os.path.dirname(path), "esr_user_points.json")
+        self.shipped = list(self.data.get("used_points", []))
+        try:
+            with open(self.user_path, encoding="utf-8") as f:
+                u = json.load(f)
+            gone = set(u.get("removed", []))
+            self.data["used_points"] = [p for p in self.shipped if p.get("label") not in gone] + list(u.get("added", []))
+        except (OSError, ValueError, AttributeError):
+            pass
         self._trend = None
 
     # --- v0.11: typical ESR of USED parts (medians of the user's batches, ESR @10 kHz)
@@ -814,10 +823,12 @@ class Reference:
 
     def _save(self):
         self._trend = None
-        tmp = self.path + ".tmp"
+        pts = self.used_points()
+        out = {"added": [p for p in pts if p not in self.shipped], "removed": [p.get("label") for p in self.shipped if p not in pts]}
+        tmp = self.user_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, self.path)
+            json.dump(out, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, self.user_path)
 
     def add_used_point(self, c_nom, v, esr, n, label):
         """A point with the same label is replaced."""
@@ -1049,17 +1060,17 @@ def evaluate(items, batch, ev, ref=None):
 
 
 # ---------------------------------------------------------------- plots
-DARK = {"bg": "#1e1f22", "ax": "#26282c", "fg": "#e6e6e6", "grid": "#3c3f44", "ok": "#4caf50",
-        "warn": "#ffb300", "reject": "#ef5350", "accent": "#4fc3f7", "band": "#4fc3f7"}
+DARK = {"bg": "#272727", "ax": "#272727", "fg": "#e8e8e8", "grid": "#3d3d3d", "ok": "#6ccb5f",
+        "warn": "#fcb827", "reject": "#ff7b72", "accent": "#57c8ff", "band": "#57c8ff"}
 LIGHT = {"bg": "#ffffff", "ax": "#ffffff", "fg": "#222222", "grid": "#dddddd", "ok": "#2e7d32",
          "warn": "#ef8f00", "reject": "#d32f2f", "accent": "#0277bd", "band": "#0277bd"}
-TRACE_COLORS = ["#4fc3f7", "#ffb74d", "#81c784", "#e57373", "#ba68c8", "#fff176", "#4db6ac",
+TRACE_COLORS = ["#57c8ff", "#ffb74d", "#81c784", "#e57373", "#ba68c8", "#fff176", "#4db6ac",
                 "#f06292", "#a1887f", "#90a4ae"]
 
 # severity gradient: very good -> own green; inside limit: light green -> yellow; outside: orange -> red (worst)
-SEV_GOOD = "#00c853"
-SEV_IN = ("#9ccc65", "#fdd835")
-SEV_OUT = ("#fb8c00", "#e53935")
+SEV_GOOD = "#5bb974"
+SEV_IN = ("#a5c96a", "#f2cc4d")
+SEV_OUT = ("#f2994a", "#e5534b")
 SEV_NA = "#78909c"
 
 
@@ -1123,7 +1134,8 @@ def _esr_ylim(ax, esr, lines, pal, fs):
     k = 0
     for y, col, lab in lines:
         if y > ytop:
-            ax.text(0.005, 0.97 - 0.13 * k, f"↑ {lab}", transform=ax.transAxes, ha="left", va="top",
+            ax.annotate(f"↑ {lab}", (0.005, 1.0), xycoords="axes fraction", xytext=(0, -3 - (fs + 4) * k), textcoords="offset points",
+                    ha="left", va="top",
                     color=col, fontsize=fs - 0.5, zorder=20,
                     bbox=dict(boxstyle="round,pad=0.15", fc=pal["ax"], ec="none", alpha=0.8))
             k += 1

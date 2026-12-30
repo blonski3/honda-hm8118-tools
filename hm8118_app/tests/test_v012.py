@@ -34,7 +34,10 @@ def test_add_point():
     p = os.path.join(TMP, "ref.json"); shutil.copy(c.REF_PATH, p); r = c.Reference(p)
     r.add_used_point(330e-6, 35, 0.123456, 7, "X"); r.add_used_point(330e-6, 35, 0.2, 9, "X")
     q = c.Reference(p); assert len(q.used_points()) == 13 and q.esr_ref(330e-6, 35, 1e4) == (0.2, "used")
-    q.remove_used_point(12); assert len(c.Reference(p).used_points()) == 12
+    # a new version unpacked over the folder replaces esr_reference.json: own points stay
+    shutil.copy(c.REF_PATH, p); assert len(c.Reference(p).used_points()) == 13
+    q.remove_used_point(12); q.remove_used_point(0); z = c.Reference(p)
+    assert len(z.used_points()) == 11 and z.used_points()[0]["C_uF"] == 10
 
 
 def test_migration():
