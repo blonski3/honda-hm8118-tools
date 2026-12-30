@@ -220,6 +220,11 @@ def apply_theme(root, mode="dark", zoom=1.0):
     # tables
     st.configure("Treeview", background=C["panel"], fieldbackground=C["panel"], foreground=C["fg"], rowheight=px(26), font=FONT)
     st.configure("Batch.Treeview", rowheight=px(21), font=FONT_TBL)
+    for s in ("Treeview", "Batch.Treeview"):  # without the theme's field image the empty part has the card colour
+        try:
+            st.layout(s, [("Treeview.treearea", {"sticky": "nswe"})])
+        except Exception:  # noqa - cosmetic only
+            pass
     for s in ("Treeview.Heading", "Batch.Treeview.Heading"):
         st.configure(s, font=FONT_TBL_B, foreground=C["dim"], background=C["panel"])
     st.map("Treeview", background=[("selected", C["sel"])], foreground=[("selected", C["fg"])])

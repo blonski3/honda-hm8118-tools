@@ -8,6 +8,21 @@ Dwie niezależne aplikacje na Windows 11 (Python 3.12, Tkinter).
 | [`hm8118_app/`](hm8118_app/) | Pomiar kondensatorów mostkiem LCR HM8118: C / ESR, partie, formowanie (DP832A), wykresy, raport HTML | **0.12** | |
 | [`docs/`](docs/) | Dokumenty z planem prac dla obu aplikacji | | |
 
+## HM8118: tester kondensatorów
+
+Mierzy C, ESR i tanδ mostkiem R&S HM8118 i ocenia, czy używany kondensator jeszcze się nadaje.
+
+![Miernik C / ESR](docs/screenshots/hm8118_meter.png)
+![Partia kondensatorów](docs/screenshots/hm8118_batch.png)
+
+- pojedynczy pomiar i pomiar ciągły, porównanie z wartością nominalną i typowym ESR
+- partie z wykresami, podziałem na biny, eksportem CSV / XLSX i porównaniem partii
+- przebiegi po częstotliwości, poziomie AC, napięciu DC i czasie
+- formowanie kondensatorów zasilaczem Rigol DP832A, raport HTML
+- motyw ciemny lub jasny jak w Windows 11, rozmiar 90–150 %, symulator bez sprzętu
+
+_Zrzuty z trybu symulatora._
+
 ## Uruchomienie na Windows 11
 
 1. Zainstaluj Python 3.12 z python.org.

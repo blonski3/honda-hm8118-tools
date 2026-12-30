@@ -6,6 +6,9 @@ First start (creates .venv and installs the packages from requirements.txt):
 Run:
     double-click  run_app.bat        (creates .venv automatically if missing)
 VS Code uses .venv\Scripts\python.exe (see .vscode/settings.json).
+New in 0.13 (look only, measurements unchanged): Windows 11 style (sv-ttk), dark / light / system theme,
+interface size 90-150 % (Setup -> Appearance), sharp rendering at high display scaling, dark title bar, own icon,
+short hints with details in tooltips.
 Files
   hm8118_app.py        GUI (dark): C / ESR meter (default), Capacitor batch, Sweeps
   hm8118_ui.py         GUI part 2: Setup sections, batch tools, export, ESR reference, reforming window

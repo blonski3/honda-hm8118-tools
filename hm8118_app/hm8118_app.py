@@ -45,8 +45,12 @@ class App(UiExt, tk.Tk):
         self.cfg = core.load_config()
         apply_theme(self, self.cfg.get("theme", "dark"), self.cfg.get("ui_zoom", 1.0))
         self.title(f"HM8118 LCR — capacitor tester   v{core.APP_VERSION}   ·   {core.APP_AUTHOR}")
-        self.geometry(f"{px(1500)}x{px(920)}")
-        self.minsize(px(1100), px(720))
+        try:  # at 125 % and more the design size can be larger than the screen
+            sw, sh = int(self.winfo_screenwidth()), int(self.winfo_screenheight()) - px(70)
+        except (TypeError, ValueError):  # headless tests
+            sw, sh = px(1500), px(920)
+        self.geometry(f"{min(px(1500), sw)}x{min(px(920), sh)}")
+        self.minsize(min(px(1100), sw), min(px(720), sh))
         self.ev = self.cfg["eval"]
         try:
             self.ref = core.Reference()

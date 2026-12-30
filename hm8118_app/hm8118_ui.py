@@ -169,7 +169,7 @@ class UiExt:
             ttk.Label(parent, text=text, style="Hint.TLabel", justify="left", wraplength=px(350)).pack(anchor="w", pady=(0, px(6)))
             return
         m = re.search(r"Default:? ([^;.]*(?:\.\d+)?)", text)
-        ttk.Label(rows[-1], text="ⓘ " + (f"default {m.group(1).split(' (')[0]}" if m else ""), style="Hint.TLabel").pack(side="right", padx=(px(6), 0))
+        ttk.Label(rows[-1], text="ⓘ " + (f"default {m.group(1).split(' (')[0].split(':')[0]}" if m else ""), style="Hint.TLabel").pack(side="right", padx=(px(6), 0))
         Tooltip(rows[-1], text)
 
     def build_scrolled_drawer(self, d):
