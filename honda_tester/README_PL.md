@@ -3,7 +3,7 @@
 Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. Tylko odczyt; kody kasuje się osobnym przyciskiem po potwierdzeniu.
 
 ## Uruchomienie
-1. `start.bat` (instaluje pyserial i matplotlib, uruchamia program). Ręcznie: `py -3.12 -m pip install pyserial matplotlib`, `py -3.12 honda_kline_gui.py`.
+1. `start.bat` (instaluje pyserial, matplotlib i sv-ttk, uruchamia program). Ręcznie: `py -3.12 -m pip install pyserial matplotlib sv-ttk`, `py -3.12 honda_kline_gui.py`.
 2. Wybierz adapter: **ELM327** (Bluetooth / USB) albo **Kabel KKL**, potem port i **Połącz**. „Skanuj BT” znajdzie adapter ELM.
 3. Bez auta: zaznacz **Symulator**. Działają wszystkie karty, także pomiar mocy, wybieg i przyspieszenie.
 4. Nowsza wersja: rozpakuj ją na stary folder. `kkl_gui_config.json` (ustawienia, kalibracja, baza auta) i folder `logs` zostają.
@@ -25,6 +25,7 @@ Tester K-line / ELM327 dla Hondy Civic EJ6 1996 (D16Y7). Python 3.12, Windows. T
 - **Ustawienia** – grupy: Auto, Adaptery, Trasa i Live, Moc i spalanie, Alarmy, Baza auta, Zaawansowane. Przy każdym polu jest opis i źródło wartości.
 
 ## Zmiany w 5.15
+- **Nowy wygląd** w stylu Windows 11: ciemny motyw, ostry obraz przy skalowaniu 125–200 %, własna ikona. Motyw instaluje `start.bat`; bez internetu program działa w prostszym wyglądzie. Kolory i styl są w nowym pliku `ui_theme.py`.
 - **Moc i moment** (Testy): przejazdy liczone parami w obie strony, na 2. biegu 2000–6000 rpm albo na 3. do ok. 4000 rpm. Program mówi, czy przejazd jest zaliczony, dlaczego odrzucony i co dalej. Poniżej 75 °C nie liczy. Wynik: moc silnika i osobno na kołach, zakres ±, ocena A / B / C z powodami, pasmo niepewności na wykresie i porównanie z wcześniejszą sesją. Moc z MAP jest obok, nie wchodzi do wyniku.
 - **Zakres ±** liczony z: masa ±40 kg, straty 11–15 %, toczenie ±0,002, a bez pary także nachylenie ±0,5 %.
 - **SAE J1349:** wpisz temperaturę na zewnątrz, a wynik poda też moc skorygowaną (ciśnienie = MAP odniesienia, bez wilgotności).
@@ -156,6 +157,7 @@ PID 0101 podaje kontrolkę MIL z bitu Hondy 0x0B.5 (liczba kodów nieznana: 1 pr
 | `elm_core.py` | ELM327, testy, czujniki, most Wi-Fi |
 | `trip_core.py` | trasa i raport |
 | `cs_csv.py` | format CSV Car Scannera |
+| `ui_theme.py` | wygląd: kolory, motyw, skalowanie |
 | `power_calc.py` | moc, spalanie, hamownia |
 | `charts.py` | wykresy PNG |
 | `bt_scan.py` | skan Bluetooth |
