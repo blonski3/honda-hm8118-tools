@@ -1,4 +1,4 @@
-name: exe w Releases
+name: exe in Releases
 on:
   workflow_dispatch:
   push:
@@ -16,17 +16,17 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r hm8118_app/requirements.txt pyinstaller
-      - name: Testy HM8118 na Windows
+      - name: HM8118 tests on Windows
         shell: bash
         run: cd hm8118_app && for t in tests/test_*.py; do echo "== $t"; python $t || exit 1; done
-      - name: Budowa exe
+      - name: Build exe
         shell: bash
         run: |
           cd honda_tester
           pyinstaller --noconfirm --onefile --windowed --name HondaTester --collect-all sv_ttk --hidden-import matplotlib.backends.backend_agg --distpath ../dist honda_kline_gui.py
           cd ../hm8118_app
           pyinstaller --noconfirm --onefile --windowed --name HM8118Tester --collect-all sv_ttk --collect-all libusb_package --collect-submodules pyvisa_py --hidden-import usb.backend.libusb1 --add-data "esr_reference.json;." --distpath ../dist hm8118_app.py
-      - name: Uruchomienie exe i zrzuty
+      - name: Run exe and take screenshots
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -43,13 +43,13 @@ jobs:
             $img.Save("$PWD/shots/$n.png")
             $p = @(Get-Process $n -ErrorAction SilentlyContinue)
             $titles = ($p | ForEach-Object MainWindowTitle) -join "; "
-            "$n procesy=$($p.Count) okno=$titles"
-            if ($p.Count -eq 0 -or $titles -match "exception|Error") { throw "$n nie dziala" }
+            "$n processes=$($p.Count) window=$titles"
+            if ($p.Count -eq 0 -or $titles -match "exception|Error") { throw "$n does not work" }
             $p | Stop-Process -Force
             Start-Sleep 3
           }
           Get-ChildItem run -Recurse -Name
-      - name: Zrzuty na galaz ci-shots
+      - name: Screenshots to the ci-shots branch
         if: always()
         shell: bash
         run: |
@@ -62,5 +62,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh release create v2026.12.30 dist/HondaTester.exe dist/HM8118Tester.exe --target "$GITHUB_SHA"
-          --title "Honda tester 5.16 i HM8118 0.14 (Windows)"
-          --notes "Pobierz exe, wrzuc do osobnego folderu i uruchom (obok powstana ustawienia i logi). Pliki nie sa podpisane: Windows moze pokazac ostrzezenie SmartScreen - Wiecej informacji, potem Uruchom mimo to. HM8118 i DP832A niesprawdzone na sprzecie."
+          --title "Honda tester 5.16 and HM8118 0.14 (Windows)"
+          --notes "Download the exe, put it in its own folder and run it (settings and logs are saved next to it). The files are not signed, so Windows may show a SmartScreen warning: More info, then Run anyway. HM8118 and DP832A not checked on real hardware."
